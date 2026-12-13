@@ -122,7 +122,8 @@ var CAT = {
 var DISHNAME = {
   'Плов':                         { en: 'Plov (pilaf)', zh: '抓饭', es: 'Plov (pilaf)', fr: 'Plov (pilaf)', pt: 'Plov (pilaf)' },
   'Казан-кебаб':                  { en: 'Kazan-kebab', zh: '卡赞烤肉 (Kazan-kebab)', es: 'Kazán-kebab', fr: 'Kazan-kébab', pt: 'Kazan-kebab' },
-  'Курутоби гушти':               { en: 'Qurutob with meat', zh: '库鲁托布 (肉) Qurutob', es: 'Qurutob con carne', fr: 'Qurutob à la viande', pt: 'Qurutob com carne' },
+  // в кассе блюдо записано по-таджикски, гостю по-русски — «Курутоб с мясом» (Рашид 13.12.2026)
+  'Курутоби гушти':               { ru: 'Курутоб с мясом', en: 'Qurutob with meat', zh: '库鲁托布 (肉) Qurutob', es: 'Qurutob con carne', fr: 'Qurutob à la viande', pt: 'Qurutob com carne' },
   'Курутоб':                      { en: 'Qurutob', zh: '库鲁托布 (Qurutob)', es: 'Qurutob', fr: 'Qurutob', pt: 'Qurutob' },
   'Манты':                        { en: 'Manti', zh: '曼提 (Manti)', es: 'Manti', fr: 'Manti', pt: 'Manti' },
   'Котлета с жареным картофелем': { en: 'Cutlet with fried potatoes', zh: '肉饼配煎土豆', es: 'Filete ruso con patatas fritas', fr: 'Croquette et pommes de terre sautées', pt: 'Bife à milanesa com batatas' },

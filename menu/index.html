@@ -190,7 +190,8 @@ function detectLang(){
 }
 var LANG = detectLang();
 function t(k){ return (UI[LANG] && UI[LANG][k]) || UI.ru[k] || k; }
-function dishName(n){ var d = DISHNAME[n]; return (LANG !== 'ru' && d && d[LANG]) || n; }
+// по-русски обычно название как в кассе; своё русское — если касса пишет не по-русски
+function dishName(n){ var d = DISHNAME[n]; return (d && d[LANG]) || n; }
 function catName(c){ var d = CAT[c]; return (LANG !== 'ru' && d && d[LANG]) || c; }
 var DESC = {};   // состав, введённый официантом в кассе (по-русски)
 function same(a, b){
