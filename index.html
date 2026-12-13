@@ -110,6 +110,11 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
 .b-street{background:#fef3c7;color:#92400e}
 .b-deliv{background:#dbeafe;color:#1e40af}
 .b-quick{background:#ede9fe;color:#5b21b6}
+.scanbtn{width:100%;padding:14px;font-size:17px;margin-bottom:6px}
+.scard{background:#fff;width:100%;max-width:460px;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;text-align:center}
+.scard .pt{font-weight:700;font-size:16px}
+.scard video{width:100%;max-height:55vh;object-fit:cover;border-radius:14px;background:#111}
+textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:9px;margin:5px 0 10px;font-size:18px;font-family:inherit;resize:vertical}
 .okmsg{background:#dcfce7;color:#166534;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
 .b-void{background:#fee2e2;color:#991b1b}
 .sect{margin:22px 0 10px;font-size:18px;font-weight:bold;color:#374151;display:flex;align-items:baseline;gap:10px;border-bottom:2px solid #d1d5db;padding-bottom:7px}
@@ -144,6 +149,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <nav>
 <button id="nav-tables" onclick="show('tables')">🪑 Столы</button>
 <button id="nav-quick" onclick="show('quick')">⚡ Быстро</button>
+<button id="nav-voice" onclick="show('voice')">🎤 Голосом</button>
 <button id="nav-delivery" onclick="show('delivery')">🚚 Доставка</button>
 <button id="nav-cash" onclick="show('cash')">💰 Касса</button>
 <button id="nav-history" onclick="show('history')">📋 История</button>
@@ -154,6 +160,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <div id="filewarn" class="hidden"></div>
 <section id="tables"></section>
 <section id="quick" class="hidden"></section>
+<section id="voice" class="hidden"></section>
 <section id="delivery" class="hidden"></section>
 <section id="cash" class="hidden"></section>
 <section id="history" class="hidden"></section>
@@ -163,9 +170,11 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 </div>
 <div id="bar" class="hidden"></div>
 <div id="pad" class="ovl hidden" onclick="if(event.target===this)padClose()"></div>
+<div id="scan" class="ovl hidden"></div>
+<script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-13.2';
+const APP_VERSION='2026-12-13.3';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -184,10 +193,13 @@ const STOCK_PHOTOS={
  'Кефир':'./dishes/kefir.jpg',
  'Вода без газа':'./dishes/water.jpg',
  'Курутоб':'./dishes/kurutob.jpg',
- 'Курутоби гушти':'./dishes/kurutob-meat.jpg'
+ 'Курутоб с мясом':'./dishes/kurutob-meat.jpg',
+ 'Курутоби гушти':'./dishes/kurutob-meat.jpg'   // старое имя — для чеков до переименования
 };
 function dishPhoto(m){return (m&&m.img)||(m&&STOCK_PHOTOS[m.n])||''}
 const KEY='pilaf_pos_v1';
+// старое имя блюда → русское; объявлено до load(), иначе касса падает при запуске
+const RENAMED={'Курутоби гушти':'Курутоб с мясом'};
 const PAYS=['Наличные','Карта'];
 // Способы оплаты, которые нужно показывать в отчётах: те, что предлагаются сейчас,
 // плюс встречающиеся в старых чеках и операциях (WeChat Pay, Alipay).
@@ -205,7 +217,7 @@ const DEFAULT_MENU=[
  ['Кола 0.33',5,'Напитки'],['Пепси',5,'Напитки'],['Фанта',5,'Напитки'],
  ['Спрайт',5,'Напитки'],['Чай с лимоном',10,'Напитки'],['Кефир',8,'Напитки'],
  ['Вода без газа',2,'Напитки'],['Дайао',7,'Напитки'],
- ['Курутоб',30,'Основные'],['Курутоби гушти',45,'Основные']
+ ['Курутоб',30,'Основные'],['Курутоб с мясом',45,'Основные']
 ].map(m=>({n:m[0],p:m[1],c:m[2],img:m[3]||''}));
 
 // суммы намеренно не зашиты в код — заполняются на устройстве, вкладка «Касса → Постоянные»
@@ -222,6 +234,18 @@ let storageOk=(function(){
 let db=load();
 let histFilter='all';
 
+/* Блюда, переименованные в русские названия. Касса находит блюдо по имени
+   (фото, переводы гостевого меню, остатки, отчёты), поэтому имя меняется сразу
+   везде на устройстве: меню, открытые заказы, история, списания.
+   Повторный запуск ничего не меняет. */
+function renameDishes(d){
+ let fix=x=>{if(x&&RENAMED[x.name])x.name=RENAMED[x.name]};
+ (d.menu||[]).forEach(m=>{if(RENAMED[m.n]&&!d.menu.some(z=>z.n===RENAMED[m.n]))m.n=RENAMED[m.n]});
+ [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{}].forEach(o=>(o.items||[]).forEach(fix));
+ (d.orders||[]).forEach(o=>(o.items||[]).forEach(fix));
+ (d.waste||[]).forEach(fix);
+ return d;
+}
 function load(){
  let d=null;
  try{d=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){d=null}
@@ -234,7 +258,7 @@ function load(){
  }
  d.settings=d.settings||{hall:6,street:7,footer:''};
  d.orders=d.orders||[];d.open=d.open||{};d.delivery=d.delivery||{};d.menu=d.menu||[];d.shifts=d.shifts||[];d.cash=d.cash||[];d.waste=d.waste||[];if(!d.fixed)d.fixed=DEFAULT_FIXED.map(f=>({n:f.n,s:f.s,pay:f.pay}));d.fixedSkip=d.fixedSkip||[];
- return d;
+ return renameDishes(d);
 }
 function save(){
  if(!storageOk)return;
@@ -277,7 +301,7 @@ function padUnderBar(){
 }
 function setSection(id){
  hideBar();
- for(const x of ['tables','quick','delivery','cash','history','reports','menu','settings']){
+ for(const x of ['tables','quick','voice','delivery','cash','history','reports','menu','settings']){
   document.getElementById(x).classList.toggle('hidden',x!==id);
   document.getElementById('nav-'+x).classList.toggle('active',x===id);
  }
@@ -285,7 +309,7 @@ function setSection(id){
 function show(id){
  document.getElementById('bar').classList.add('hidden');
  setSection(id);
- ({tables:renderTables,quick:quickScreen,delivery:renderDelivery,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
+ ({tables:renderTables,quick:quickScreen,voice:voiceScreen,delivery:renderDelivery,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
  padUnderBar();
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -413,7 +437,8 @@ function purgeEmptyBills(){
 function renderTables(){
  hideBar();
  purgeEmptyBills();
- let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+backupWarning();
+ let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+backupWarning()+
+  '<button class="primary scanbtn" onclick="scanOpen()">📷 Заказ гостя по QR</button>';
  if(hall){
   let busy=0;for(let i=1;i<=hall;i++)if(tableBusy(i))busy++;
   h+=`<div class="sect first">🏠 Зал <span class="small">${busy?busy+' из '+hall+' занято':hall+' столов, все свободны'}</span></div><div class="tables">`;
@@ -742,6 +767,238 @@ function kazanFix(){
  kazanRows().filter(r=>r.diff<0).forEach(r=>{r.m.st=roundQty(r.fact+reservedQty(r.m.n))});
  save();shiftScreen();
 }
+/* ---------- ЗАКАЗ ГОСТЯ ПО QR ----------
+   Гость в меню на своём телефоне нажимает «Заказать» — на экране QR-код.
+   Официант нажимает «📷 Заказ гостя» и наводит камеру: блюда встают на стол
+   гостя (уже открытый заказ — дописываются к нему). Без сервера и интернета.
+   В коде: CPLOV1{"t":стол,"id":"…","i":[["Плов",2],…]}. Цены из кода не берём —
+   считает касса по своему меню. id запоминаем, чтобы не принять заказ дважды. */
+let scanStream=null, scanTimer=null, scanCanvas=null;
+function scanMsg(t){let e=document.getElementById('scanmsg');if(e)e.textContent=t}
+function scanOpen(){
+ let box=document.getElementById('scan');
+ box.innerHTML='<div class="scard" onclick="event.stopPropagation()"><div class="pt">Наведите камеру на QR-код на телефоне гостя</div>'+
+  '<video id="scanv" playsinline muted autoplay></video>'+
+  '<div class="small" id="scanmsg">Включаю камеру…</div>'+
+  '<button onclick="scanClose()">Отмена</button></div>';
+ box.classList.remove('hidden');
+ if(typeof jsQR!=='function')return scanMsg('Не загрузился модуль чтения QR. Обновите страницу с интернетом.');
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
+  return scanMsg('Этот браузер не даёт доступа к камере. Откройте кассу в Chrome или Safari.');
+ navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false}).then(function(st){
+  let v=document.getElementById('scanv');
+  if(!v){st.getTracks().forEach(t=>t.stop());return}   // успели нажать «Отмена»
+  scanStream=st;v.srcObject=st;v.play().catch(()=>{});
+  scanMsg('Держите телефон гостя ровно, в 15–25 см от камеры');
+  scanLoop();
+ }).catch(function(){
+  scanMsg('Нет доступа к камере. Разрешите камеру для этого сайта в настройках браузера и нажмите кнопку ещё раз.');
+ });
+}
+function scanLoop(){
+ let v=document.getElementById('scanv');
+ if(!v||!scanStream)return;
+ if(v.readyState>=2&&v.videoWidth){
+  // кадр уменьшаем: на полном разрешении слабый телефон читает медленно
+  let w=Math.min(640,v.videoWidth),h=Math.round(v.videoHeight*w/v.videoWidth);
+  let c=scanCanvas||(scanCanvas=document.createElement('canvas'));
+  c.width=w;c.height=h;
+  let x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(v,0,0,w,h);
+  let r=jsQR(x.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
+  if(r&&r.data&&scanHandle(r.data))return;
+ }
+ scanTimer=setTimeout(scanLoop,180);
+}
+function scanClose(){
+ clearTimeout(scanTimer);
+ if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}
+ let b=document.getElementById('scan');b.classList.add('hidden');b.innerHTML='';
+}
+// true — код принят и камера закрыта; false — читаем дальше
+function scanHandle(text){
+ if(String(text).indexOf('CPLOV1')!==0){scanMsg('Это не заказ из меню кафе. Попросите гостя нажать «Заказать».');return false}
+ let o;
+ try{o=JSON.parse(String(text).slice(6))}catch(e){scanMsg('Код прочитался не целиком — поднесите ближе.');return false}
+ scanClose();
+ acceptQrOrder(o);
+ return true;
+}
+function acceptQrOrder(o){
+ db.qrSeen=db.qrSeen||[];
+ if(o.id&&db.qrSeen.indexOf(o.id)>=0&&!confirm('Этот заказ уже принят.\n\nДобавить его ещё раз?'))return;
+ let t=+o.t||0;
+ if(!(t>=1&&t<=tables()))t=0;     // нет стола (меню без таблички) — в быструю продажу
+ let cur=t?(db.open[String(t)]||{items:[],started:new Date().toISOString()}):quickOrder();
+ let wasBusy=t&&db.open[String(t)]&&db.open[String(t)].items.length;
+ let miss=[],noStock=[],added=0;
+ (o.i||[]).forEach(function(x){
+  let name=RENAMED[x[0]]||x[0], q=roundQty(+x[1]||0), m=menuByName(name);
+  if(!m){miss.push(name);return}
+  let free=freeQty(m.n), take=free===Infinity?q:Math.min(q,free);
+  if(!(take>0)){noStock.push(m.n+' — закончилось');return}
+  if(take<q)noStock.push(m.n+': взяли '+qtyText(take)+' из '+qtyText(q));
+  let ex=cur.items.find(y=>y.name===m.n&&y.price===+m.p&&!y.note);
+  if(ex)ex.qty=roundQty(ex.qty+take);
+  else cur.items.push({name:m.n,price:+m.p,cost:+m.k||0,qty:take});
+  added++;
+ });
+ if(t)db.open[String(t)]=cur;
+ if(o.id){db.qrSeen.push(o.id);db.qrSeen=db.qrSeen.slice(-100)}
+ save();
+ let notes=[];
+ if(miss.length)notes.push('В меню кассы нет: '+miss.join(', ')+'. Спросите гостя, что он хотел.');
+ if(noStock.length)notes.push('Не хватило: '+noStock.join('; ')+'.');
+ if(!added){alert('Ничего не добавлено.\n\n'+notes.join('\n'));return}
+ if(t){
+  show('tables');orderScreen('table',String(t));
+  if(wasBusy)notes.unshift('Добавлено к открытому заказу: '+tableName(t)+'.');
+ }else{
+  quickMsg='📷 Заказ гостя без номера стола — проверьте и оплатите';
+  show('quick');
+ }
+ if(notes.length)alert(notes.join('\n\n'));
+}
+
+/* ---------- ПРОДАЖА ГОЛОСОМ ----------
+   Отдельная вкладка: если голос окажется неудобным, её убирают целиком —
+   кнопку в меню, секцию и этот блок, остальное не задето.
+   Распознаёт речь не касса, а клавиатура телефона (микрофон на клавиатуре):
+   встроенное распознавание браузера на Android ходит в Google, в Китае без VPN
+   его нет. Касса разбирает получившийся текст: числа и названия блюд в любом
+   падеже («два плова, лепёшку, три чая»). Перед оплатой видно, что поняла. */
+let voiceItems=[], voiceUnknown=[], voiceText='';
+const V_NUM={'один':1,'одна':1,'одну':1,'одно':1,'два':2,'две':2,'три':3,'четыре':4,'пять':5,'шесть':6,
+ 'семь':7,'восемь':8,'девять':9,'десять':10,'одиннадцать':11,'двенадцать':12,
+ 'пол':0.5,'половина':0.5,'половину':0.5,'половинка':0.5,'половинку':0.5,'полпорции':0.5,'полторы':1.5,'полтора':1.5};
+const V_SKIP=['и','с','без','еще','ещё','порция','порции','порций','порцию','штука','штуки','штук','шт','мне','нам',
+ 'пожалуйста','давай','дай','дайте','так','вот','ну','это','еще','раз','в','на','по','тоже'];
+function vNorm(s){return String(s).toLowerCase().replace(/ё/g,'е')}
+function vTokens(s){return vNorm(s).replace(/(\d),(\d)/g,'$1.$2').split(/[^a-zа-я0-9.]+/).filter(Boolean)}
+// основа слова: окончания у русских слов обычно 1–2 буквы
+function vStem(w){return w.length<=3?2:Math.max(3,w.length-2)}
+function vSame(tok,word){
+ let n=0;while(n<tok.length&&n<word.length&&tok[n]===word[n])n++;
+ return n>=vStem(word)&&n>=vStem(tok);
+}
+function vNumber(tok){
+ if(/^\d+(\.\d+)?$/.test(tok))return +tok;
+ return V_NUM[tok]===undefined?null:V_NUM[tok];
+}
+// Как ещё называют блюда вслух. Ключ — название в кассе.
+const V_EXTRA={'Котлета с жареным картофелем':['картошка']};
+// Слова после «с»/«без» — уточнение («мясом», «лимоном», «газа»): одно такое слово
+// блюдо не называет, иначе «мясо» превращалось бы в «Курутоб с мясом».
+function vDishWords(m){
+ let out=[],mod=false;
+ vTokens(m.n).forEach(w=>{
+  if(w==='с'||w==='без'){mod=true;return}
+  if(/^[\d.]+$/.test(w)||V_SKIP.indexOf(w)>=0)return;
+  out.push({w,mod});
+ });
+ (V_EXTRA[m.n]||[]).forEach(w=>out.push({w:vNorm(w),mod:false}));
+ return out;
+}
+function voiceParse(text){
+ let toks=vTokens(text).filter(t=>V_SKIP.indexOf(t)<0);
+ let dishes=db.menu.map(m=>({m,w:vDishWords(m)})).filter(d=>d.w.length);
+ let out=[],unknown=[],pend=null,i=0;
+ while(i<toks.length){
+  let n=vNumber(toks[i]);
+  if(n!==null){
+   pend=n;i++;continue;          // два числа подряд — берём последнее
+  }
+  // лучшее блюдо, начинающееся с этого слова: больше совпавших слов, потом полнее совпадение
+  let best=null;
+  dishes.forEach(d=>{
+   let used=d.w.map(()=>false),k=i,hit=0,main=false;
+   while(k<toks.length){
+    let j=d.w.findIndex((x,ix)=>!used[ix]&&vSame(toks[k],x.w));
+    if(j<0)break;
+    used[j]=true;hit++;k++;
+    if(!d.w[j].mod)main=true;
+   }
+   if(!hit||!main)return;
+   let sc=[hit,hit/d.w.length,-d.w.length];
+   if(!best||sc[0]>best.sc[0]||(sc[0]===best.sc[0]&&(sc[1]>best.sc[1]||(sc[1]===best.sc[1]&&sc[2]>best.sc[2]))))
+    best={m:d.m,sc,next:k};
+  });
+  if(!best){unknown.push(toks[i]);i++;continue}
+  out.push({name:best.m.n,qty:pend===null?1:pend,pend:pend!==null});
+  pend=null;i=best.next;
+ }
+ // число в конце («плов два») относится к последнему блюду
+ if(pend!==null&&out.length&&!out[out.length-1].pend)out[out.length-1].qty=pend;
+ // одинаковые блюда — одной строкой
+ let merged=[];
+ out.forEach(x=>{let e=merged.find(y=>y.name===x.name);e?e.qty=roundQty(e.qty+x.qty):merged.push({name:x.name,qty:roundQty(x.qty)})});
+ return {items:merged.filter(x=>x.qty>0),unknown};
+}
+function voiceScreen(){
+ setSection('voice');
+ let h='<div class="panel"><h2>🎤 Продажа голосом</h2>'+
+  '<p class="small muted">Нажмите на поле, потом на 🎤 на клавиатуре телефона и скажите заказ: «два плова, лепёшка, три чая». Касса покажет, что поняла.</p>';
+ if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
+ h+=`<textarea id="vtext" rows="3" placeholder="два плова, лепёшка, чай" oninput="voiceInput(this.value)">${esc(voiceText)}</textarea>`+
+  '<div id="vres"></div></div><div class="pad"></div>';
+ document.getElementById('voice').innerHTML=h;
+ voiceRender();
+}
+function voiceInput(v){
+ quickMsg='';voiceText=v;
+ let r=voiceParse(v);voiceItems=r.items;voiceUnknown=r.unknown;
+ voiceRender();
+}
+function voiceRender(){
+ let box=document.getElementById('vres');if(!box)return;
+ let h='';
+ if(voiceItems.length){
+  h+='<h3>Касса поняла</h3>';
+  voiceItems.forEach((x,i)=>{
+   let m=menuByName(x.name),free=freeQty(x.name);
+   h+=`<div class="row"><span><b>${esc(x.name)}</b><br><span class="small">${money(m?m.p:0)} × ${qtyText(x.qty)}${free<x.qty?' · <b style="color:#dc2626">осталось только '+qtyText(free)+'</b>':''}</span></span>`+
+      `<b>${money((m?m.p:0)*x.qty)}</b><span class="actions"><button class="qty" onclick="voiceQty(${i})">${qtyText(x.qty)}</button><button class="danger" onclick="voiceDel(${i})">✕</button></span></div>`;
+  });
+ }else if(voiceText.trim())h+='<p class="muted">Пока ни одного блюда не узнала.</p>';
+ if(voiceUnknown.length)h+=`<p class="small" style="color:#dc2626">Не поняла: ${voiceUnknown.map(esc).join(', ')}</p>`;
+ box.innerHTML=h;
+ voiceBar();
+}
+function voiceQty(i){
+ let x=voiceItems[i];if(!x)return;
+ qtyPad(x.name,x.qty,function(q){if(q>0)x.qty=q;else voiceItems.splice(i,1);voiceRender()},function(){voiceItems.splice(i,1);voiceRender()});
+}
+function voiceDel(i){voiceItems.splice(i,1);voiceRender()}
+function voiceSum(){return voiceItems.reduce((s,x)=>{let m=menuByName(x.name);return s+(m?m.p*x.qty:0)},0)}
+function voiceBar(){
+ let bar=document.getElementById('bar');
+ if(document.getElementById('voice').classList.contains('hidden')||!voiceItems.length){
+  bar.classList.add('hidden');document.querySelector('.wrap').style.paddingBottom='';return;
+ }
+ let n=voiceItems.reduce((s,x)=>s+x.qty,0);
+ bar.innerHTML=`<span><span class="s">${qtyText(n)} шт.</span><br><span class="m">${money(voiceSum())}</span></span>`+
+  `<span class="actions"><button onclick="voiceClear()">✕</button>`+
+  PAYS.map(p=>`<button class="primary" onclick="voicePay('${p}')">${p}</button>`).join('')+'</span>';
+ bar.classList.remove('hidden');
+ padUnderBar();
+}
+function voiceClear(){voiceText='';voiceItems=[];voiceUnknown=[];voiceScreen()}
+function voicePay(pay){
+ if(!voiceItems.length)return;
+ let short=voiceItems.filter(x=>freeQty(x.name)<x.qty).map(x=>x.name);
+ if(short.length&&!confirm('По остатку не хватает: '+short.join(', ')+'.\n\nВсё равно пробить?'))return;
+ let items=voiceItems.map(x=>{let m=menuByName(x.name);return {name:x.name,price:+m.p,cost:+m.k||0,qty:x.qty}});
+ let sum=items.reduce((s,x)=>s+x.price*x.qty,0);
+ let rec={num:db.counter++,type:'quick',id:'',label:'Быстрая продажа (голос)',voice:true,items,subtotal:sum,discount:0,total:sum,courier:0,pay,time:new Date().toISOString()};
+ db.orders.push(rec);
+ stockApply(items,-1);
+ save();
+ quickMsg=`✓ Чек №${rec.num} · ${money(sum)} · ${esc(pay)}`;
+ if(db.settings.printReceipt)printReceipt(rec,false);
+ voiceText='';voiceItems=[];voiceUnknown=[];
+ voiceScreen();window.scrollTo(0,0);
+}
+
 /* ---------- СВОЯ ЦИФРОВАЯ ПАНЕЛЬ ---------- */
 // Заменяет prompt: на телефоне он открывает системную клавиатуру на пол-экрана.
 // Раскладка телефонная (1-2-3 сверху), как на клавиатуре, к которой привыкли,
@@ -800,6 +1057,8 @@ function padOk(){
 function padRemove(){if(!padState)return;let f=padState.onRemove;padClose();f()}
 // с подключённой клавиатурой (планшет, ноутбук) панель понимает цифры, Enter и Esc
 document.addEventListener('keydown',function(e){
+ // Esc закрывает и окно камеры
+ if(e.key==='Escape'&&!document.getElementById('scan').classList.contains('hidden')){scanClose();return}
  if(!padState)return;
  let k=e.key;
  if(/^[0-9]$/.test(k))padKey(k);

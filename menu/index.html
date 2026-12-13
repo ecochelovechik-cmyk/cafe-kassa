@@ -95,6 +95,18 @@ footer b{color:#374151}
 .dcard .acts .qwrap{flex:1;display:flex;align-items:center;gap:9px}
 .dcard .acts .qwrap button{flex:0 0 46px;font-size:22px}
 .dcard .acts .qwrap .q{flex:1;text-align:center;font-size:20px;font-weight:800}
+/* экран с QR для официанта */
+.qcard h3{text-align:center}
+.qtbl{text-align:center;margin-top:8px}
+.qtbl{display:block;font-size:17px;font-weight:700;color:#16a34a}
+.qrbox{background:#fff;margin:12px auto 4px;width:100%;max-width:300px}
+.qrbox svg{width:100%;height:auto;display:block}
+.qhint{text-align:center;font-size:14px;color:#6b7280;margin:6px 0 10px}
+.qrow{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #eee;font-size:16px}
+.qrow small{color:#6b7280;font-size:13px}
+.qsum{border-bottom:0;font-size:18px}
+/* кнопки всегда видны: на маленьком телефоне список блюд прокручивается под ними */
+.qcard .acts{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));background:#fff;padding-bottom:12px;box-shadow:0 -6px 10px -8px #0003}
 </style>
 </head>
 <body>
@@ -113,17 +125,19 @@ footer b{color:#374151}
 </div>
 <div id="bar" class="hidden"></div>
 <div id="dish" class="dovl hidden" onclick="if(event.target===this)closeDish()"></div>
+<div id="qr" class="dovl hidden"></div>
+<script src="../lib/qrcode.js"></script>
 <script src="i18n.js"></script>
 <script>
 /* Меню для гостей.
  *
  * Страница лежит на github.io — он в Китае открывается без VPN.
- * Сервер заказов живёт на workers.dev, а его в Китае блокируют. Поэтому:
+ * Сервер на workers.dev в Китае блокируют. Поэтому:
  *  - меню всегда рисуется сразу из копии, вшитой в страницу: гость видит блюда
  *    и цены в любом случае;
- *  - если сервер доступен, меню обновляется живым (с остатками) и включается
- *    отправка заказа;
- *  - если недоступен — честно пишем «позовите официанта», а не крутим колесо.
+ *  - если сервер доступен, меню обновляется живым (с остатками);
+ *  - заказ (с 13.12.2026) уходит не на сервер, а QR-кодом с экрана гостя:
+ *    официант сканирует его кассой. Работает без сервера и без VPN.
  *
  * Цены отсюда НИКОГДА не уходят на сервер: отправляются только названия
  * и количество. Считает касса по своему меню.
@@ -133,6 +147,8 @@ footer b{color:#374151}
 var API = 'https://plov-kassa.ecochelovechik.workers.dev';
 
 // Номера столов должны совпадать с настройками кассы («⚙️ Данные»).
+// старые названия из кассы, которые стали русскими: живое меню может прийти со старым
+var RENAMED = {'Курутоби гушти': 'Курутоб с мясом'};
 var HALL = 9, STREET = 4;
 var TNUM = +((location.search.match(/[?&]t=(\d+)/) || [])[1] || 0);
 var TABLE = '';   // считается после выбора языка
@@ -145,7 +161,7 @@ var MENU = [
   ['Казан-кебаб', 45, 'kazan'],
   ['Чахохбили', 30, 'chahohbili'],
   ['Курутоб', 30, 'kurutob'],
-  ['Курутоби гушти', 45, 'kurutob-meat']
+  ['Курутоб с мясом', 45, 'kurutob-meat']
  ]],
  ['Супы', [
   ['Шурпа', 30, 'shurpa'],
@@ -261,9 +277,8 @@ MENU.forEach(function(g){ g[1].forEach(function(d){
  dishes.push({c: g[0], n: d[0], p: d[1], left: null});
 }); });
 
-var canOrder = false;      // сервер ответил — заказ можно отправить
+var canOrder = true;       // заказ через QR работает всегда, сервер не нужен
 var cart = {};             // название -> количество
-var sending = false;
 var openName = '';         // какое блюдо открыто карточкой
 
 function cartCount(){ var s = 0; for(var k in cart) s += cart[k]; return s; }
@@ -381,43 +396,58 @@ function renderBar(){
  bar.className = '';
  bar.innerHTML = '<span><span class="s">' + esc(TABLE) + ' · ' + n + ' ' + esc(t('pcs')) + '</span><br>' +
   '<span class="m">' + money(cartSum()) + '</span></span>' +
-  '<button id="send"' + (sending ? ' disabled' : '') + ' onclick="send()">' +
-  esc(sending ? t('sending') : t('send')) + '</button>';
+  '<button id="send" onclick="send()">' + esc(t('send')) + '</button>';
 }
 
 function note(kind, html){
  document.getElementById('note').innerHTML = '<div class="msg ' + kind + '">' + html + '</div>';
 }
 
-function send(){
- if(sending || !cartCount()) return;
- sending = true; renderBar();
- // на сервер уходят только названия и количество, цен здесь нет намеренно
+/* ---------- ЗАКАЗ ЧЕРЕЗ QR ----------
+   Сервер на workers.dev в Китае без VPN недоступен, поэтому заказ никуда не
+   отправляется: телефон гостя рисует QR-код, официант сканирует его камерой
+   кассы («📷 Заказ гостя»), и блюда встают на стол. Без сервера и интернета.
+   В коде только названия (русские, как в кассе) и количество — цены считает касса.
+   id нужен, чтобы касса не приняла один и тот же заказ дважды. */
+var QR_PREFIX = 'CPLOV1';
+qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+function orderPayload(){
  var items = [];
- dishes.forEach(function(d){ if(cart[d.n]) items.push({n: d.n, q: cart[d.n]}); });
-
- fetchTimeout(API + '/api/order', 12000, {
-  method: 'POST',
-  headers: {'Content-Type': 'application/json;charset=utf-8'},
-  body: JSON.stringify({t: TNUM, items: items})
- }).then(function(r){ return r.json(); }).then(function(res){
-  sending = false;
-  if(res && res.ok){
-   cart = {};
-   closeDish();
-   note('ok', t('sent'));
-   render();
-   window.scrollTo(0, 0);
-  }else{
-   renderBar();
-   note('warn', t('failOrder') + esc((res && res.error) || '?') + '.<br>' + t('callWaiter'));
-   window.scrollTo(0, 0);
-  }
- }).catch(function(){
-  sending = false; renderBar();
-  note('warn', t('failSend'));
-  window.scrollTo(0, 0);
+ dishes.forEach(function(d){ if(cart[d.n]) items.push([d.n, cart[d.n]]); });
+ var id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+ return QR_PREFIX + JSON.stringify({t: TNUM, id: id, i: items});
+}
+function send(){
+ if(!cartCount()) return;
+ closeDish();
+ var qr = qrcode(0, 'M');
+ qr.addData(orderPayload(), 'Byte');
+ qr.make();
+ var rows = '';
+ dishes.forEach(function(d){
+  if(!cart[d.n]) return;
+  rows += '<div class="qrow"><span>' + esc(dishName(d.n)) +
+   (LANG !== 'ru' ? '<br><small>' + esc(d.n) + '</small>' : '') +   // официанту — по-русски
+   '</span><b>× ' + qtyText(cart[d.n]) + '</b></div>';
  });
+ var h = '<div class="dcard qcard" onclick="event.stopPropagation()"><div class="body">' +
+  '<h3>' + esc(t('showTitle')) + '</h3>' +
+  (TABLE ? '<div class="qtbl">' + esc(TABLE) + '</div>' : '') +
+  '<div class="qrbox">' + qr.createSvgTag({cellSize: 4, margin: 4, scalable: true}) + '</div>' +
+  '<p class="qhint">' + esc(t('showHint')) + '</p>' +
+  rows +
+  '<div class="qrow qsum"><span>' + esc(t('total')) + '</span><b>' + money(cartSum()) + '</b></div>' +
+  '</div><div class="acts">' +
+  '<button onclick="qrClose(false)">' + esc(t('qrBack')) + '</button>' +
+  '<button class="add" onclick="qrClose(true)">' + esc(t('qrDone')) + '</button>' +
+  '</div></div>';
+ var box = document.getElementById('qr');
+ box.innerHTML = h;
+ box.classList.remove('hidden');
+}
+function qrClose(done){
+ document.getElementById('qr').classList.add('hidden');
+ if(done){ cart = {}; render(); window.scrollTo(0, 0); }
 }
 
 function fetchTimeout(url, ms, opts){
@@ -439,14 +469,13 @@ function loadLive(){
   DESC = {};
   res.items.forEach(function(m){
    if(!m.desc) return;
-   DESC[m.n] = String(m.desc).split(/[,;]/).map(function(x){ return x.trim(); })
+   DESC[RENAMED[m.n] || m.n] = String(m.desc).split(/[,;]/).map(function(x){ return x.trim(); })
     .filter(function(x){ return x; });
   });
   dishes = res.items.map(function(m){
-   return {c: m.c || 'Прочее', n: m.n, p: m.p,
+   return {c: m.c || 'Прочее', n: RENAMED[m.n] || m.n, p: m.p,
            left: (m.left === null || m.left === undefined) ? null : m.left};
   });
-  canOrder = true;
   render();
   if(openName) openDish(openName);
  }).catch(function(){ /* сервер недоступен — работаем как витрина */ });

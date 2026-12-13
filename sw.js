@@ -3,7 +3,7 @@
    ВАЖНО: при каждом обновлении кассы менять номер версии ниже,
    иначе на планшете останется старая копия. */
 
-var CACHE = 'kassa-v32';
+var CACHE = 'kassa-v33';
 
 var FILES = [
   './',
@@ -13,6 +13,7 @@ var FILES = [
   './icon-512.png',
   './icon-maskable.png',
   './apple-touch-icon.png',
+  './lib/jsQR.js',
   './dishes/plov.jpg',
   './dishes/kazan.jpg',
   './dishes/manti.jpg',
