@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-13.6';
+const APP_VERSION='2026-12-13.7';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -527,6 +527,11 @@ function otherBill(k){
 }
 
 /* ---------- ЭКРАН ЗАКАЗА ---------- */
+/* Порядок плиток на экране заказа (Рашид 13.12.2026): основные → супы → салаты → лепёшка → напитки,
+   остальное — в конце. Внутри категории — как в меню. Индекс i — настоящий номер в db.menu. */
+const CAT_ORDER=['Основные','Супы','Салаты','Выпечка','Напитки'];
+function catRank(c){let r=CAT_ORDER.indexOf(c||'Прочее');return r<0?CAT_ORDER.length:r}
+function menuInOrder(){return db.menu.map((m,i)=>({m,i})).sort((a,b)=>catRank(a.m.c)-catRank(b.m.c)||a.i-b.i)}
 function getOrder(type,id){return type==='table'?db.open[id]:type==='quick'?quickOrder():db.delivery[id]}
 function orderScreen(type,id){
  if(type==='quick')return quickScreen();
@@ -534,7 +539,7 @@ function orderScreen(type,id){
  setSection(type==='table'?'tables':'delivery');
  let title=type==='table'?tableName(id):'Доставка '+id;
  let h=`<div class="panel"><h2>${esc(title)} <span class="small">${since(o.started)}</span></h2><div class="grid">`;
- db.menu.forEach((m,i)=>{
+ menuInOrder().forEach(({m,i})=>{
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
   let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
   h+=`<div class="card item ${q?'has':''}${out?' out':''}" onclick="${out?`outOfStock('${esc(m.n).replace(/'/g,"&#39;")}')`:`addItem('${type}','${id}',${i})`}">`+
@@ -676,7 +681,7 @@ function quickScreen(){
   '<p class="small muted">Без стола: нажмите блюда, потом способ оплаты внизу — чек готов.</p>';
  if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
  h+='<div class="grid">';
- db.menu.forEach((m,i)=>{
+ menuInOrder().forEach(({m,i})=>{
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
   let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
   h+=`<div class="card item ${q?'has':''}${out?' out':''}" onclick="${out?`outOfStock('${esc(m.n).replace(/'/g,"&#39;")}')`:`quickAdd(${i})`}">`+
@@ -2217,7 +2222,7 @@ function recalcCosts(){
 }
 function renderMenu(){
  hideBar();
- let cats=[...new Set(db.menu.map(m=>m.c||'Прочее'))];
+ let cats=[...new Set(db.menu.map(m=>m.c||'Прочее'))].sort((a,b)=>catRank(a)-catRank(b));
  let miss=missingCost();
  let h='';
  if(miss.can)h+=`<div class="warn">⚠️ В уже пробитых чеках у <b>${miss.can}</b> позиций себестоимость не проставлена — они были проданы до того, как вы её заполнили. Из-за этого прибыль за те дни завышена.<br><button class="primary" style="margin-top:8px" onclick="recalcCosts()">Проставить себестоимость в прошлых заказах</button></div>`;

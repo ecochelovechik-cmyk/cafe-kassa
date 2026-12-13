@@ -307,6 +307,11 @@ function stockLine(d){
 function render(){
  var nav = '', body = '', cats = [];
  dishes.forEach(function(d){ if(cats.indexOf(d.c) < 0) cats.push(d.c); });
+ // тот же порядок, что в кассе: основные → супы → салаты → лепёшка → напитки, остальное в конце
+ var ORD = ['Основные','Супы','Салаты','Выпечка','Напитки'];
+ var rank = function(c){ var r = ORD.indexOf(c); return r < 0 ? ORD.length : r; };
+ var first = cats.slice();
+ cats.sort(function(a, b){ return rank(a) - rank(b) || first.indexOf(a) - first.indexOf(b); });
  cats.forEach(function(cat, gi){
   var id = 'g' + gi;
   nav += '<a href="#' + id + '">' + esc(catName(cat)) + '</a>';
