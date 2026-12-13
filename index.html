@@ -89,6 +89,8 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
 .npad .acts{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px;margin-top:9px}
 .npad .acts.two{grid-template-columns:1fr 1.4fr}
 .npad .acts button{padding:13px 0;font-size:16px}
+.padin{cursor:pointer;caret-color:transparent;font-weight:600}
+.padin:focus{outline:2px solid #16a34a}
 /* низкие экраны (старый iPhone SE): ужимаем, чтобы «Готово» не уехало за край */
 @media (max-height:640px){
  .npad .ph{display:none}
@@ -159,7 +161,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <div id="pad" class="ovl hidden" onclick="if(event.target===this)padClose()"></div>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-08-29.1';
+const APP_VERSION='2026-12-13.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -640,6 +642,37 @@ function padOk(){
  padClose();p.onOk(val);
 }
 function padRemove(){if(!padState)return;let f=padState.onRemove;padClose();f()}
+// с подключённой клавиатурой (планшет, ноутбук) панель понимает цифры, Enter и Esc
+document.addEventListener('keydown',function(e){
+ if(!padState)return;
+ let k=e.key;
+ if(/^[0-9]$/.test(k))padKey(k);
+ else if(k===','||k==='.')padKey(',');
+ else if(k==='Backspace')padKey('del');
+ else if(k==='Enter')padOk();
+ else if(k==='Escape')padClose();
+ else return;
+ e.preventDefault();
+});
+// Поле для чисел в формах. readonly — системная клавиатура не открывается,
+// нажатие открывает свою панель. id прежний, код форм читает .value как раньше.
+// kind: money — юани, qty — порции. opt — поле можно оставить пустым.
+function padField(id,kind,title,ph,val,opt){
+ return `<input id="${id}" class="padin" readonly inputmode="none" data-kind="${kind}" data-title="${esc(title)}"`+
+  `${opt?` data-opt="${esc(opt)}"`:''} placeholder="${esc(ph||'')}" value="${val===undefined||val===null?'':esc(String(val))}"`+
+  ` onclick="fieldPad(this)" onkeydown="if(!padState&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();fieldPad(this)}">`;
+}
+function fieldPad(el){
+ let set=function(v){el.value=v===''?'':String(v);el.dispatchEvent(new Event('change'))};
+ let cur=el.value===''?0:+el.value;
+ let clear=el.dataset.opt?function(){set('')}:undefined;
+ if(el.dataset.kind==='qty')
+  numPad({title:el.dataset.title,value:cur,quick:[0.5,1,1.5,2,3],decimals:1,maxWhole:3,round:roundQty,
+   onOk:set,onRemove:clear,removeLabel:el.dataset.opt});
+ else
+  numPad({title:el.dataset.title,value:cur,unit:'¥',decimals:2,maxWhole:6,
+   round:v=>Math.max(0,Math.round((+v||0)*100)/100),onOk:set,onRemove:clear,removeLabel:el.dataset.opt});
+}
 // порции: шаг половина, частые значения одним нажатием
 function qtyPad(name,cur,onOk,onRemove){
  numPad({title:'Сколько порций',name,value:cur,unit:'',quick:[0.5,1,1.5,2,3],
@@ -1132,7 +1165,7 @@ function viewCashOps(){
  h+='<div class="sect">➕➖ Новая операция</div><div class="panel">'+
   '<label>Что купили / за что платим</label><input id="cc" list="cathints" placeholder="например: мясо, лепёшки, мешки для мусора">'+
   '<datalist id="cathints">'+hints.map(c=>`<option value="${esc(c)}">`).join('')+'</datalist>'+
-  '<label>Сумма ¥</label><input id="cs" type="number" inputmode="decimal" placeholder="0">'+
+  '<label>Сумма ¥</label>'+padField('cs','money','Сумма ¥','0')+
   '<label>Откуда/куда деньги</label><select id="cp">'+PAYS.map(pm=>`<option>${esc(pm)}</option>`).join('')+'</select>'+
   '<label>Комментарий <span class="small">необязательно</span></label><input id="cn" placeholder="у кого купили, на что пойдёт">'+
   '<div class="actions"><button class="danger" onclick="addCashOp(&quot;out&quot;)">− Расход</button>'+
@@ -1141,7 +1174,7 @@ function viewCashOps(){
  h+='<div class="sect">🗑 Списание блюд <span class="small">испортилось, не продали, брак</span></div><div class="panel">'+
   '<label>Блюдо</label><select id="wm"><option value="">— выберите —</option>'+
    db.menu.map((m,i)=>`<option value="${i}">${esc(m.n)}${m.k?' (себест. '+money(m.k)+')':' ⚠️ без себестоимости'}</option>`).join('')+'</select>'+
-  '<label>Сколько порций</label><input id="wq" type="number" inputmode="decimal" value="1" min="0">'+
+  '<label>Сколько порций</label>'+padField('wq','qty','Сколько порций списать','',1)+
   '<label>Причина</label><select id="wr">'+WASTE_REASONS.map(r=>`<option>${esc(r)}</option>`).join('')+'</select>'+
   '<button class="danger" onclick="addWaste()">🗑 Списать</button>';
  if(w.length){
@@ -1176,10 +1209,11 @@ function addCashOp(dir){
 function editCashOp(i){
  let o=db.cash[i];if(!o)return;
  let c=prompt('Что купили / за что платим:',o.cat);if(c===null)return;
- let sv=prompt('Сумма ¥:',o.sum);if(sv===null)return;
- if(!(+sv>0))return alert('Сумма должна быть больше нуля.');
- o.cat=c.trim()||o.cat;o.sum=+sv;
- save();renderCash();
+ moneyPad('Сумма',c.trim()||o.cat,o.sum,[],'',function(sv){
+  if(!(sv>0))return alert('Сумма должна быть больше нуля.');
+  o.cat=c.trim()||o.cat;o.sum=sv;
+  save();renderCash();
+ });
 }
 function delCashOp(i){
  let o=db.cash[i];
@@ -1441,7 +1475,7 @@ function viewCashFix(){
  h+=`<div class="row"><span><b>Итого в месяц</b></span><b>${money(tot)}</b></div>`;
  h+=`<div class="row"><span class="muted">В год</span><b>${money(tot*12)}</b></div>`;
  h+='<hr><label>Название платежа</label><input id="fn" placeholder="например: Вода">'+
-  '<label>Сумма ¥ в месяц</label><input id="fs" type="number" inputmode="decimal" placeholder="0">'+
+  '<label>Сумма ¥ в месяц</label>'+padField('fs','money','Сумма ¥ в месяц','0')+
   '<label>Чем платим</label><select id="fp">'+PAYS.map(pm=>`<option>${esc(pm)}</option>`).join('')+'</select>'+
   '<button class="primary" onclick="addFixed()">Добавить платёж</button></div>';
  return h;
@@ -1457,15 +1491,16 @@ function addFixed(){
 function editFixed(i){
  let f=db.fixed[i];if(!f)return;
  let n=prompt('Название платежа:',f.n);if(n===null)return;
- let s=prompt('Сумма ¥ в месяц:',f.s);if(s===null)return;
- if(!(+s>0))return alert('Сумма должна быть больше нуля.');
- let old=f.n, cur=ym(new Date());
- f.n=n.trim()||f.n;f.s=+s;
- let op=(db.cash||[]).find(o=>o.fkey===cur+'|'+old);
- if(op&&confirm('Обновить и уже внесённый платёж за '+ymLabel(cur)+'?')){
-  op.cat=f.n;op.sum=f.s;op.fkey=cur+'|'+f.n;
- }
- save();renderCash();
+ moneyPad('Сумма в месяц',n.trim()||f.n,f.s,[],'',function(s){
+  if(!(s>0))return alert('Сумма должна быть больше нуля.');
+  let old=f.n, cur=ym(new Date());
+  f.n=n.trim()||f.n;f.s=s;
+  let op=(db.cash||[]).find(o=>o.fkey===cur+'|'+old);
+  if(op&&confirm('Обновить и уже внесённый платёж за '+ymLabel(cur)+'?')){
+   op.cat=f.n;op.sum=f.s;op.fkey=cur+'|'+f.n;
+  }
+  save();renderCash();
+ });
 }
 function delFixed(i){
  let f=db.fixed[i];
@@ -1579,7 +1614,7 @@ function shiftScreen(){
  });
  h+=`<div class="tot"><b>Наличными должно быть: ${money(mustCash)}</b></div>`+
   `<p class="small">Наличная выручка ${money(cash)}${bal['Наличные'].inn?' + внесения '+money(bal['Наличные'].inn):''}${bal['Наличные'].out?' − расходы наличными '+money(bal['Наличные'].out):''}${cour?' − курьерам '+money(cour):''}.</p>`+
-  `<label>Фактически в кассе, ¥ <span class="small">пересчитайте деньги (можно пропустить)</span></label><input id="fact" type="number" inputmode="decimal" placeholder="${mustCash.toFixed(2)}">`+
+  `<label>Фактически в кассе, ¥ <span class="small">пересчитайте деньги (можно пропустить)</span></label>`+padField('fact','money','Фактически в кассе',mustCash.toFixed(2),'','Пропустить')+
   `<div class="actions"><button onclick="show('reports')">← Отмена</button><button class="primary" onclick="closeShift()">🔒 Закрыть смену и напечатать</button></div></div>`;
  document.getElementById('reports').innerHTML=h;
 }
@@ -1664,9 +1699,9 @@ function renderMenu(){
  if(miss.can)h+=`<div class="warn">⚠️ В уже пробитых чеках у <b>${miss.can}</b> позиций себестоимость не проставлена — они были проданы до того, как вы её заполнили. Из-за этого прибыль за те дни завышена.<br><button class="primary" style="margin-top:8px" onclick="recalcCosts()">Проставить себестоимость в прошлых заказах</button></div>`;
  h+='<div class="panel"><h2>Управление меню</h2>'+
   '<label>Название блюда</label><input id="mn" placeholder="Например: Плов">'+
-  '<label>Цена продажи ¥</label><input id="mp" type="number" inputmode="decimal" placeholder="40">'+
-  '<label>Себестоимость ¥ <span class="small">во сколько блюдо обходится кафе</span></label><input id="mk" type="number" inputmode="decimal" placeholder="0">'+
-  '<label>Остаток <span class="small">сколько есть сейчас; пусто — не считаем</span></label><input id="ms" type="number" inputmode="decimal" placeholder="не считаем">'+
+  '<label>Цена продажи ¥</label>'+padField('mp','money','Цена продажи','40')+
+  '<label>Себестоимость ¥ <span class="small">во сколько блюдо обходится кафе</span></label>'+padField('mk','money','Себестоимость','0')+
+  '<label>Остаток <span class="small">сколько есть сейчас; пусто — не считаем</span></label>'+padField('ms','qty','Остаток, порций','не считаем','','Не считать')+
   '<label>Категория</label><input id="mc" list="catlist" placeholder="Основные">'+
   '<datalist id="catlist">'+cats.map(c=>`<option value="${esc(c)}">`).join('')+'</datalist>'+
   '<button class="primary" onclick="addMenu()">Добавить в меню</button><hr>'+
@@ -1758,11 +1793,16 @@ function delMenu(i){
 }
 function editMenu(i){
  let m=db.menu[i];
+ // название и категория — слова, их на системной клавиатуре; цены — своей панелью
  let n=prompt('Название',m.n);if(n===null)return;
- let p=prompt('Цена продажи ¥',m.p);if(p===null)return;
- let k=prompt('Себестоимость ¥ (во сколько обходится кафе)',m.k||0);if(k===null)return;
- let c=prompt('Категория',m.c||'Прочее');if(c===null)return;
- db.menu[i]={n:n.trim()||m.n,p:+p,k:Math.max(0,+k||0),c:c.trim()||'Прочее',img:m.img||''};save();renderMenu();
+ n=n.trim()||m.n;
+ moneyPad('Цена продажи',n,m.p,[],'Шаг 1 из 3',function(p){
+  moneyPad('Себестоимость',n,m.k||0,[],'Шаг 2 из 3 · во сколько блюдо обходится кафе',function(k){
+   let c=prompt('Категория',m.c||'Прочее');if(c===null)return;
+   // остаток, состав и фото не теряем — раньше правка их стирала
+   Object.assign(m,{n,p,k,c:c.trim()||'Прочее'});save();renderMenu();
+  });
+ });
 }
 
 /* ---------- ДАННЫЕ / БЭКАП / НАСТРОЙКИ ---------- */
