@@ -109,6 +109,8 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
 .b-hall{background:#dcfce7;color:#166534}
 .b-street{background:#fef3c7;color:#92400e}
 .b-deliv{background:#dbeafe;color:#1e40af}
+.b-quick{background:#ede9fe;color:#5b21b6}
+.okmsg{background:#dcfce7;color:#166534;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
 .b-void{background:#fee2e2;color:#991b1b}
 .sect{margin:22px 0 10px;font-size:18px;font-weight:bold;color:#374151;display:flex;align-items:baseline;gap:10px;border-bottom:2px solid #d1d5db;padding-bottom:7px}
 .sect.first{margin-top:0}
@@ -141,6 +143,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <div class="wrap">
 <nav>
 <button id="nav-tables" onclick="show('tables')">🪑 Столы</button>
+<button id="nav-quick" onclick="show('quick')">⚡ Быстро</button>
 <button id="nav-delivery" onclick="show('delivery')">🚚 Доставка</button>
 <button id="nav-cash" onclick="show('cash')">💰 Касса</button>
 <button id="nav-history" onclick="show('history')">📋 История</button>
@@ -150,6 +153,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 </nav>
 <div id="filewarn" class="hidden"></div>
 <section id="tables"></section>
+<section id="quick" class="hidden"></section>
 <section id="delivery" class="hidden"></section>
 <section id="cash" class="hidden"></section>
 <section id="history" class="hidden"></section>
@@ -161,7 +165,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <div id="pad" class="ovl hidden" onclick="if(event.target===this)padClose()"></div>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-13.1';
+const APP_VERSION='2026-12-13.2';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -257,7 +261,7 @@ function tableName(k){
  return billNo(k)===2?base+' · счёт 2':base;
 }
 // имя из закрытого заказа: сохранённое в чеке имеет приоритет — настройки зала могли поменяться
-function orderName(o){return o.type==='table'?(o.label||tableName(o.id)):'Доставка'}
+function orderName(o){return o.type==='table'?(o.label||tableName(o.id)):o.type==='quick'?(o.label||'Быстрая продажа'):'Доставка'}
 function hideBar(){
  document.getElementById('bar').classList.add('hidden');
  document.querySelector('.wrap').style.paddingBottom='';
@@ -273,7 +277,7 @@ function padUnderBar(){
 }
 function setSection(id){
  hideBar();
- for(const x of ['tables','delivery','cash','history','reports','menu','settings']){
+ for(const x of ['tables','quick','delivery','cash','history','reports','menu','settings']){
   document.getElementById(x).classList.toggle('hidden',x!==id);
   document.getElementById('nav-'+x).classList.toggle('active',x===id);
  }
@@ -281,7 +285,7 @@ function setSection(id){
 function show(id){
  document.getElementById('bar').classList.add('hidden');
  setSection(id);
- ({tables:renderTables,delivery:renderDelivery,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
+ ({tables:renderTables,quick:quickScreen,delivery:renderDelivery,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
  padUnderBar();
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -455,8 +459,9 @@ function otherBill(k){
 }
 
 /* ---------- ЭКРАН ЗАКАЗА ---------- */
-function getOrder(type,id){return type==='table'?db.open[id]:db.delivery[id]}
+function getOrder(type,id){return type==='table'?db.open[id]:type==='quick'?quickOrder():db.delivery[id]}
 function orderScreen(type,id){
+ if(type==='quick')return quickScreen();
  let o=getOrder(type,id);if(!o)return show(type==='table'?'tables':'delivery');
  setSection(type==='table'?'tables':'delivery');
  let title=type==='table'?tableName(id):'Доставка '+id;
@@ -550,7 +555,7 @@ function menuByName(name){return db.menu.find(m=>m.n===name)}
 // сколько порций этого блюда уже занято открытыми заказами (зал + доставка)
 function reservedQty(name){
  let s=0;
- [...Object.values(db.open||{}),...Object.values(db.delivery||{})].forEach(o=>
+ [...Object.values(db.open||{}),...Object.values(db.delivery||{}),...(db.quick?[db.quick]:[])].forEach(o=>
   (o.items||[]).forEach(x=>{if(x.name===name)s+=+x.qty||0}));
  return s;
 }
@@ -585,6 +590,157 @@ function setQtyByDish(type,id,mi){
  let i=o.items.findIndex(x=>x.name===name);
  if(i<0)return;
  setQty(type,id,i);
+}
+/* ---------- БЫСТРАЯ ПРОДАЖА ----------
+   Когда официант один, открывать стол на каждого гостя некогда — и продажа не
+   вносится вовсе. Здесь: нажал блюда, нажал способ оплаты — чек готов.
+   Корзина — это обычный заказ с типом 'quick' (db.quick), поэтому остатки,
+   половинки порций и кружок с количеством работают так же, как у столов. */
+let quickMsg='';
+function quickOrder(){
+ if(!db.quick||!Array.isArray(db.quick.items))db.quick={items:[],started:new Date().toISOString()};
+ return db.quick;
+}
+function quickScreen(){
+ setSection('quick');
+ let o=quickOrder();
+ let h='<div class="panel"><h2>⚡ Быстрая продажа</h2>'+
+  '<p class="small muted">Без стола: нажмите блюда, потом способ оплаты внизу — чек готов.</p>';
+ if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
+ h+='<div class="grid">';
+ db.menu.forEach((m,i)=>{
+  let q=qtyOf(o,m.n), ph=dishPhoto(m);
+  let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
+  h+=`<div class="card item ${q?'has':''}${out?' out':''}" onclick="${out?`outOfStock('${esc(m.n).replace(/'/g,"&#39;")}')`:`quickAdd(${i})`}">`+
+     (ph?`<img class="ph" src="${ph}" alt="" loading="lazy" onerror="this.remove()">`:'')+
+     (q?`<span class="cnt" onclick="event.stopPropagation();setQtyByDish('quick','',${i})">${qtyText(q)}</span>`:'')+
+     `<b>${esc(m.n)}</b><span class="price">${money(m.p)}</span>`+
+     (note?`<span class="left${out?' zero':''}">${note}</span>`:'')+
+     (q?`<span class="minus" onclick="event.stopPropagation();decByName('quick','',${i})">−</span>`:'')+
+     '</div>';
+ });
+ h+='</div></div>';
+ // последние быстрые чеки смены: ошибся кнопкой — отменить сразу, не ища в истории
+ let from=shiftFrom();
+ let mine=db.orders.map((r,i)=>({r,i})).filter(x=>x.r.type==='quick'&&!x.r.void&&new Date(x.r.time)>=from);
+ if(mine.length){
+  let s=mine.reduce((a,x)=>a+x.r.total,0);
+  h+=`<div class="panel"><h3>Быстрые продажи за смену <span class="small">${mine.length} чек. · ${money(s)}</span></h3>`;
+  mine.slice(-5).reverse().forEach(({r,i})=>{
+   let t=new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+   h+=`<div class="row"><span>${r.items.map(x=>esc(x.name)+(x.qty!==1?' × '+qtyText(x.qty):'')).join(', ')}<br><span class="small">${t} · №${r.num} · ${esc(r.pay)}${r.late?' · дописано при закрытии':''}</span></span><b>${money(r.total)}</b><button class="danger" onclick="quickUndo(${i})">✕</button></div>`;
+  });
+  h+='</div>';
+ }
+ h+='<div class="pad"></div>';
+ document.getElementById('quick').innerHTML=h;
+ quickBar();
+}
+function quickAdd(mi){quickMsg='';addItem('quick','',mi)}
+// внизу: сумма и сразу способы оплаты — одно нажатие закрывает чек
+function quickBar(){
+ let bar=document.getElementById('bar'), o=quickOrder();
+ if(document.getElementById('quick').classList.contains('hidden')||!o.items.length){
+  bar.classList.add('hidden');
+  document.querySelector('.wrap').style.paddingBottom='';
+  return;
+ }
+ let n=o.items.reduce((s,x)=>s+x.qty,0);
+ bar.innerHTML=`<span><span class="s">${qtyText(n)} шт.</span><br><span class="m">${money(total(o))}</span></span>`+
+  `<span class="actions"><button onclick="quickClear()">✕</button>`+
+  PAYS.map(p=>`<button class="primary" onclick="quickPay('${p}')">${p}</button>`).join('')+'</span>';
+ bar.classList.remove('hidden');
+ padUnderBar();
+}
+function quickClear(){
+ if(!quickOrder().items.length)return;
+ if(!confirm('Очистить быструю продажу?'))return;
+ db.quick={items:[],started:new Date().toISOString()};save();quickScreen();
+}
+function quickPay(pay){
+ let o=quickOrder();if(!o.items.length)return;
+ let sub=total(o);
+ let rec={num:db.counter++,type:'quick',id:'',label:'Быстрая продажа',items:o.items,subtotal:sub,discount:0,total:sub,courier:0,pay,time:new Date().toISOString()};
+ db.orders.push(rec);
+ stockApply(rec.items,-1);
+ db.quick={items:[],started:new Date().toISOString()};
+ save();
+ quickMsg=`✓ Чек №${rec.num} · ${money(rec.total)} · ${esc(pay)}`;
+ if(db.settings.printReceipt)printReceipt(rec,false);
+ quickScreen();
+ window.scrollTo(0,0);              // подтверждение и начало меню — наверху
+}
+function quickUndo(i){
+ let r=db.orders[i];if(!r||r.void)return;
+ if(!confirm('Отменить чек №'+r.num+' на '+money(r.total)+'?\n\n'+r.items.map(x=>x.name+' × '+qtyText(x.qty)).join('\n')+'\n\nОн останется в истории как аннулированный, порции вернутся на остаток.'))return;
+ r.void={at:new Date().toISOString(),reason:'отменено в быстрой продаже'};
+ stockApply(r.items,+1);
+ save();quickMsg='Чек №'+r.num+' отменён.';quickScreen();
+}
+
+/* ---------- ПОДСКАЗКА ОТ КАЗАНА ----------
+   При закрытии смены официант считает, сколько реально осталось у блюд с остатком
+   (казан плова, лепёшки, напитки). По кассе должно было остаться столько-то;
+   меньше — значит продали и не пробили. Разницу вносим продажей одной кнопкой
+   (или списываем, если не продали). Больше — остаток был записан неверно, поправляем. */
+let kazanFact={};
+function kazanRows(){
+ return db.menu.map((m,i)=>({m,i,st:stockOf(m)})).filter(x=>x.st!==null).map(x=>{
+  let must=freeQty(x.m.n), f=kazanFact[x.m.n];
+  // не roundQty: он обрезает минус, а «больше, чем по кассе» тоже надо показать
+  return {m:x.m,i:x.i,must,fact:f,diff:f===undefined?0:Math.round((must-f)*2)/2};
+ });
+}
+function kazanMissing(){return kazanRows().filter(r=>r.diff>0)}
+function kazanBlock(){
+ let rows=kazanRows();
+ let h='<div class="sect">🍲 Что осталось на кухне</div>';
+ if(!rows.length)return h+'<p class="small">Касса подскажет непробитые порции, если утром ставить остаток: «🍽️ Меню» → 📦 у плова, лепёшек, напитков. Сейчас остаток не ведётся ни у одного блюда.</p>';
+ h+='<p class="small">Посчитайте, сколько осталось на самом деле, и нажмите на число. Если меньше, чем по кассе, — значит продали и не пробили.</p>';
+ rows.forEach(r=>{
+  let st=r.fact===undefined?'':r.diff>0?`<br><span class="small" style="color:#dc2626">не пробито ${qtyText(r.diff)} × ${money(r.m.p)} = ${money(r.diff*r.m.p)}</span>`
+   :r.diff<0?`<br><span class="small" style="color:#92400e">на ${qtyText(-r.diff)} больше, чем по кассе</span>`:'<br><span class="small" style="color:#166534">сходится</span>';
+  h+=`<div class="row"><span><b>${esc(r.m.n)}</b><br><span class="small">по кассе осталось ${qtyText(r.must)}</span>${st}</span>`+
+     `<button class="${r.fact===undefined?'':'blue'}" onclick="kazanSet(${r.i})">${r.fact===undefined?'сколько осталось?':'осталось '+qtyText(r.fact)}</button></div>`;
+ });
+ let miss=rows.filter(r=>r.diff>0), more=rows.filter(r=>r.diff<0);
+ if(miss.length){
+  let s=miss.reduce((a,r)=>a+r.diff*r.m.p,0);
+  h+=`<div class="warn">Не пробито на <b>${money(s)}</b>: ${miss.map(r=>esc(r.m.n)+' '+qtyText(r.diff)).join(', ')}.<br>Внести продажей — как платили?</div><div class="actions">`+
+   PAYS.map(p=>`<button class="primary" onclick="kazanSell('${p}')">💰 Продано: ${p}</button>`).join('')+
+   `<button onclick="kazanWaste()">🗑 Не продали — списать</button></div>`;
+ }
+ if(more.length)h+=`<div class="actions" style="margin-top:8px"><button onclick="kazanFix()">✓ Поправить остаток по факту: ${more.map(r=>esc(r.m.n)).join(', ')}</button></div>`;
+ return h;
+}
+function kazanSet(i){
+ let m=db.menu[i], f=kazanFact[m.n];
+ numPad({title:'Сколько осталось на самом деле',name:m.n,value:f===undefined?0:f,
+  quick:[0,1,2,3,5],decimals:1,maxWhole:4,round:roundQty,
+  hint:'По кассе должно остаться '+qtyText(freeQty(m.n)),
+  onOk:function(v){kazanFact[m.n]=v;shiftScreen()},
+  onRemove:f===undefined?undefined:function(){delete kazanFact[m.n];shiftScreen()},removeLabel:'Не считал'});
+}
+function kazanSell(pay){
+ let miss=kazanMissing();if(!miss.length)return;
+ let items=miss.map(r=>({name:r.m.n,price:+r.m.p,cost:+r.m.k||0,qty:r.diff}));
+ let sum=items.reduce((a,x)=>a+x.price*x.qty,0);
+ if(!confirm('Внести продажу на '+money(sum)+' ('+pay+')?\n\n'+items.map(x=>x.name+' × '+qtyText(x.qty)).join('\n')))return;
+ let rec={num:db.counter++,type:'quick',id:'',label:'Дописано при закрытии смены',late:true,items,subtotal:sum,discount:0,total:sum,courier:0,pay,time:new Date().toISOString()};
+ db.orders.push(rec);
+ stockApply(items,-1);
+ save();shiftScreen();
+}
+function kazanWaste(){
+ let miss=kazanMissing();if(!miss.length)return;
+ if(!confirm('Списать как непроданное?\n\n'+miss.map(r=>r.m.n+' × '+qtyText(r.diff)).join('\n')))return;
+ miss.forEach(r=>db.waste.push({name:r.m.n,qty:r.diff,cost:+r.m.k||0,price:+r.m.p||0,reason:'Не сошлось при закрытии смены',time:new Date().toISOString()}));
+ stockApply(miss.map(r=>({name:r.m.n,qty:r.diff})),-1);
+ save();shiftScreen();
+}
+function kazanFix(){
+ kazanRows().filter(r=>r.diff<0).forEach(r=>{r.m.st=roundQty(r.fact+reservedQty(r.m.n))});
+ save();shiftScreen();
 }
 /* ---------- СВОЯ ЦИФРОВАЯ ПАНЕЛЬ ---------- */
 // Заменяет prompt: на телефоне он открывает системную клавиатуру на пол-экрана.
@@ -848,20 +1004,21 @@ function renderDelivery(){
 // к какому виду относится заказ: сохранённое имя надёжнее настроек, они могли поменяться
 function orderKind(o){
  if(o.type==='delivery')return'deliv';
+ if(o.type==='quick')return'quick';
  return String(o.label||orderName(o)).startsWith('Улица')?'street':'hall';
 }
-const KINDS={hall:{t:'🏠 Зал',c:'b-hall'},street:{t:'☀️ Улица',c:'b-street'},deliv:{t:'🚚 Доставка',c:'b-deliv'}};
+const KINDS={hall:{t:'🏠 Зал',c:'b-hall'},street:{t:'☀️ Улица',c:'b-street'},deliv:{t:'🚚 Доставка',c:'b-deliv'},quick:{t:'⚡ Быстро',c:'b-quick'}};
 function setHistFilter(f){histFilter=f;renderHistory()}
 function renderHistory(){
  hideBar();
  let f=histFilter;
  let all=db.orders.map((o,i)=>({o,i,k:orderKind(o)}));
- let cnt={all:all.length,hall:0,street:0,deliv:0};
+ let cnt={all:all.length,hall:0,street:0,deliv:0,quick:0};
  all.forEach(x=>cnt[x.k]++);
  // сортируем по времени, а не по порядку в базе — после импорта бэкапа он может не совпадать
  let list=(f==='all'?all:all.filter(x=>x.k===f)).sort((a,b)=>new Date(b.o.time)-new Date(a.o.time));
 
- let tabs=[['all','Все'],['hall','🏠 Зал'],['street','☀️ Улица'],['deliv','🚚 Доставка']];
+ let tabs=[['all','Все'],['hall','🏠 Зал'],['street','☀️ Улица'],['deliv','🚚 Доставка'],['quick','⚡ Быстро']];
  let h='<div class="panel"><h2>История заказов</h2><div class="cats">'+
   tabs.map(([k,t])=>`<button class="${f===k?'on':''}" onclick="setHistFilter('${k}')">${t} <span class="small">${cnt[k]}</span></button>`).join('')+
   '</div>';
@@ -940,6 +1097,10 @@ function restoreOrder(i){
  if(o.type==='table'){
   if(db.open[o.id])return alert(orderName(o)+' сейчас занят другим заказом. Сначала закройте или перенесите его.');
   db.open[o.id]={items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,started:new Date().toISOString()};
+ }else if(o.type==='quick'){
+  if(quickOrder().items.length)return alert('В быстрой продаже сейчас набран другой заказ. Сначала оплатите или очистите его.');
+  db.quick={items:JSON.parse(JSON.stringify(o.items)),started:new Date().toISOString()};
+  quickMsg='';
  }else{
   let nid='D'+Date.now();
   db.delivery[nid]={items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,courier:+o.courier||0,started:new Date().toISOString()};
@@ -949,7 +1110,7 @@ function restoreOrder(i){
  stockApply(o.items,+1);
  save();
  alert('Заказ снова открыт. Чек №'+(o.num||'')+' аннулирован.');
- show(o.type==='table'?'tables':'delivery');
+ show(o.type==='table'?'tables':o.type==='quick'?'quick':'delivery');
 }
 // себестоимость заказа — по ценам, зафиксированным в момент продажи
 function orderCost(o){return (o.items||[]).reduce((s,x)=>s+(+x.cost||0)*x.qty,0)}
@@ -994,7 +1155,7 @@ function renderReports(){
  // откуда выручка сегодня
  h+='<div class="panel"><h3>Откуда выручка сегодня</h3>';
  if(!tod.length)h+='<p class="muted">Сегодня продаж ещё не было.</p>';
- else ['hall','street','deliv'].forEach(k=>{
+ else ['hall','street','deliv','quick'].filter(k=>k!=='quick'||tod.some(o=>orderKind(o)==='quick')).forEach(k=>{
   let g=tod.filter(o=>orderKind(o)===k),s=g.reduce((a,o)=>a+o.total,0);
   let gc=g.reduce((a,o)=>a+(+o.courier||0),0);
   h+=`<div class="row"><span><span class="badge ${KINDS[k].c}">${KINDS[k].t}</span> <span class="small">${g.length} зак.</span>${gc?`<br><span class="small">🚴 курьерам −${money(gc)} · чистыми ${money(s-gc)}</span>`:''}</span><b>${money(s)}</b>${sum?`<span class="small">${Math.round(s/sum*100)}%</span>`:''}</div>`;
@@ -1057,7 +1218,9 @@ function renderReports(){
  }
  if(hall&&tables()>hall)h+=`<div class="row"><span class="muted">Всего зал / улица</span><b>${money(hallSum)} / ${money(strSum)}</b></div>`;
  let ds=live.filter(o=>o.type==='delivery').reduce((a,o)=>a+o.total,0);
- h+=`<div class="row"><span>Доставка</span><b>${money(ds)}</b></div></div>`;
+ let qs=live.filter(o=>o.type==='quick').reduce((a,o)=>a+o.total,0);
+ h+=`<div class="row"><span>Доставка</span><b>${money(ds)}</b></div>`+
+  (qs?`<div class="row"><span>⚡ Быстрая продажа</span><b>${money(qs)}</b></div>`:'')+'</div>';
  if(db.shifts.length){
   h+='<div class="panel"><h3>Закрытые смены</h3>';
   [...db.shifts].reverse().slice(0,10).forEach(r=>{
@@ -1585,6 +1748,8 @@ function shiftOrders(){
 }
 function shiftScreen(){
  document.getElementById('bar').classList.add('hidden');
+ // перерисовка после подсчёта казана не должна терять уже введённые наличные
+ let keepFact=(document.getElementById('fact')||{}).value||'';
  let list=shiftOrders(),from=shiftFrom();
  let sum=list.reduce((a,o)=>a+o.total,0);
  let cour=list.reduce((a,o)=>a+(+o.courier||0),0);
@@ -1594,9 +1759,12 @@ function shiftScreen(){
  let h=`<div class="panel"><h2>Закрытие смены</h2>`+
   `<p class="small">С ${from.toLocaleString('ru-RU')} по ${new Date().toLocaleString('ru-RU')}</p>`;
  if(openLeft)h+=`<div class="warn">⚠️ Есть незакрытые заказы: <b>${openLeft}</b>. Они не попадут в эту смену — сначала рассчитайте гостей.</div>`;
+ h+=kazanBlock()+'<div class="sect">Итоги смены</div>';
  let ex=opex(from), wc=wasteCost(from), bal=balances(from), mustCash=bal['Наличные'].bal;
+ let late=list.filter(o=>o.late).reduce((a,o)=>a+o.total,0);
  h+=`<div class="row"><span>Чеков за смену</span><b>${list.length}</b></div>`+
-  `<div class="row"><span>Выручка</span><b>${money(sum)}</b></div>`;
+  `<div class="row"><span>Выручка</span><b>${money(sum)}</b></div>`+
+  (late?`<div class="row"><span class="small">в т.ч. дописано при закрытии</span><span>${money(late)}</span></div>`:'');
  allPays().forEach(pm=>{
   let v=list.filter(o=>o.pay===pm).reduce((a,o)=>a+o.total,0);
   if(v)h+=`<div class="row"><span class="small">— ${pm}</span><span>${money(v)}</span></div>`;
@@ -1614,7 +1782,7 @@ function shiftScreen(){
  });
  h+=`<div class="tot"><b>Наличными должно быть: ${money(mustCash)}</b></div>`+
   `<p class="small">Наличная выручка ${money(cash)}${bal['Наличные'].inn?' + внесения '+money(bal['Наличные'].inn):''}${bal['Наличные'].out?' − расходы наличными '+money(bal['Наличные'].out):''}${cour?' − курьерам '+money(cour):''}.</p>`+
-  `<label>Фактически в кассе, ¥ <span class="small">пересчитайте деньги (можно пропустить)</span></label>`+padField('fact','money','Фактически в кассе',mustCash.toFixed(2),'','Пропустить')+
+  `<label>Фактически в кассе, ¥ <span class="small">пересчитайте деньги (можно пропустить)</span></label>`+padField('fact','money','Фактически в кассе',mustCash.toFixed(2),keepFact,'Пропустить')+
   `<div class="actions"><button onclick="show('reports')">← Отмена</button><button class="primary" onclick="closeShift()">🔒 Закрыть смену и напечатать</button></div></div>`;
  document.getElementById('reports').innerHTML=h;
 }
@@ -1628,15 +1796,18 @@ function closeShift(){
  let fv=document.getElementById('fact').value;
  let fact=fv===''?null:+fv;
  let must=bal['Наличные'].bal;
+ let km=kazanMissing();
+ if(km.length&&!confirm('Не разобраны непробитые порции: '+km.map(r=>r.m.n+' '+qtyText(r.diff)).join(', ')+'.\n\nЗакрыть смену, не внося их?'))return;
  if(!list.length&&!confirm('За смену не было ни одного чека. Всё равно закрыть смену?'))return;
  if(!confirm('Закрыть смену?\n\nВыручка '+money(sum)+', чеков '+list.length+'.\nПосле закрытия начнётся новая смена.'))return;
  let rec={n:(db.shifts.length+1),from:from.toISOString(),to:new Date().toISOString(),
-  count:list.length,sum,cost,courier:cour,expenses:ex,waste:wc,profit:sum-cost-cour-ex-wc,cash,must,fact,
+  count:list.length,late:list.filter(o=>o.late).reduce((a,o)=>a+o.total,0),sum,cost,courier:cour,expenses:ex,waste:wc,profit:sum-cost-cour-ex-wc,cash,must,fact,
   bal:allPays().map(pm=>[pm,bal[pm].bal]).filter(x=>x[1]),
   ops:ops.map(o=>({dir:o.dir,cat:o.cat,sum:o.sum,pay:o.pay})),
   pays:allPays().map(pm=>[pm,list.filter(o=>o.pay===pm).reduce((a,o)=>a+o.total,0)]).filter(x=>x[1])};
  db.shifts.push(rec);
  db.shiftStart=new Date().toISOString();
+ kazanFact={};
  save();
  printShift(rec);
  show('reports');
@@ -1648,6 +1819,7 @@ function printShift(r){
   `<div class="r"><span>Чеков</span><span>${r.count}</span></div>`+
   `<div class="r"><span>Выручка</span><span>${money(r.sum)}</span></div>`;
  r.pays.forEach(([pm,v])=>h+=`<div class="r"><span>  ${pm}</span><span>${money(v)}</span></div>`);
+ if(r.late)h+=`<div class="r"><span>  дописано при закрытии</span><span>${money(r.late)}</span></div>`;
  if(r.cost)h+=`<div class="r"><span>Себестоимость</span><span>-${money(r.cost)}</span></div>`;
  if(r.courier)h+=`<div class="r"><span>Курьерам</span><span>-${money(r.courier)}</span></div>`;
  if(r.expenses)h+=`<div class="r"><span>Расходы</span><span>-${money(r.expenses)}</span></div>`;
@@ -1928,7 +2100,7 @@ function exportData(){
 function exportCsv(){
  let rows=[['Чек','Дата','Тип','Место','Позиции','Сумма','Скидка','Итого','Оплата','Курьеру','Себестоимость','Прибыль','Статус']];
  db.orders.forEach(o=>rows.push([
-  o.num||'',new Date(o.time).toLocaleString('ru-RU'),o.type==='table'?'Зал/улица':'Доставка',orderName(o),
+  o.num||'',new Date(o.time).toLocaleString('ru-RU'),o.type==='table'?'Зал/улица':o.type==='quick'?'Быстрая продажа':'Доставка',orderName(o),
   o.items.map(x=>x.name+' x'+qtyText(x.qty)).join('; '),o.subtotal||o.total,o.discount||0,o.total,o.pay||'',
   +o.courier||0,orderCost(o),o.total-orderCost(o)-(+o.courier||0),o.void?('АННУЛИРОВАН'+(o.void.reason?': '+o.void.reason:'')):''
  ]));
