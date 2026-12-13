@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-13.4';
+const APP_VERSION='2026-12-13.5';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -202,7 +202,7 @@ const STOCK_PHOTOS={
  'Сок':'./dishes/juice-orange.jpg',
  'Абрикосовый напиток':'./dishes/apricot.jpg',
  'Сок чёрной смородины':'./dishes/blackcurrant.jpg',
- 'Энергетик Gorilla':'./dishes/gorilla.jpg',
+ 'Энергетик Горилла':'./dishes/gorilla.jpg',
  'Курутоб':'./dishes/kurutob.jpg',
  'Курутоб с мясом':'./dishes/kurutob-meat.jpg',
  'Курутоби гушти':'./dishes/kurutob-meat.jpg'   // старое имя — для чеков до переименования
@@ -211,6 +211,10 @@ function dishPhoto(m){return (m&&m.img)||(m&&STOCK_PHOTOS[m.n])||''}
 const KEY='pilaf_pos_v1';
 // старое имя блюда → русское; объявлено до load(), иначе касса падает при запуске
 const RENAMED={'Курутоби гушти':'Курутоб с мясом'};
+// новые позиции меню партиями — см. addNewItems(); тоже выше load()
+const NEW_ITEMS=[
+ ['drinks-2026-12-13',[['Абрикосовый напиток',9,'Напитки'],['Сок чёрной смородины',9,'Напитки'],['Энергетик Горилла',18,'Напитки']]]
+];
 const PAYS=['Наличные','Карта'];
 // Способы оплаты, которые нужно показывать в отчётах: те, что предлагаются сейчас,
 // плюс встречающиеся в старых чеках и операциях (WeChat Pay, Alipay).
@@ -228,6 +232,7 @@ const DEFAULT_MENU=[
  ['Кола 0.33',5,'Напитки'],['Пепси',5,'Напитки'],['Фанта',5,'Напитки'],
  ['Спрайт',5,'Напитки'],['Чай с лимоном',10,'Напитки'],['Кефир',8,'Напитки'],
  ['Вода без газа',2,'Напитки'],['Дайао',7,'Напитки'],
+ ['Абрикосовый напиток',9,'Напитки'],['Сок чёрной смородины',9,'Напитки'],['Энергетик Горилла',18,'Напитки'],
  ['Курутоб',30,'Основные'],['Курутоб с мясом',45,'Основные']
 ].map(m=>({n:m[0],p:m[1],c:m[2],img:m[3]||''}));
 
@@ -257,6 +262,18 @@ function renameDishes(d){
  (d.waste||[]).forEach(fix);
  return d;
 }
+/* Новые позиции меню доходят и до кассы, где меню уже заведено (оно хранится на телефоне,
+   DEFAULT_MENU действует только при первом запуске). Каждая партия добавляется один раз:
+   ключ партии пишется в d.added — если официант потом удалит позицию, она не вернётся. */
+function addNewItems(d){
+ d.added=d.added||[];
+ NEW_ITEMS.forEach(([key,list])=>{
+  if(d.added.indexOf(key)>=0)return;
+  list.forEach(([n,p,c])=>{if(!d.menu.some(m=>m.n===n))d.menu.push({n,p,c,img:''})});
+  d.added.push(key);
+ });
+ return d;
+}
 function load(){
  let d=null;
  try{d=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){d=null}
@@ -269,7 +286,7 @@ function load(){
  }
  d.settings=d.settings||{hall:6,street:7,footer:''};
  d.orders=d.orders||[];d.open=d.open||{};d.delivery=d.delivery||{};d.menu=d.menu||[];d.shifts=d.shifts||[];d.cash=d.cash||[];d.waste=d.waste||[];if(!d.fixed)d.fixed=DEFAULT_FIXED.map(f=>({n:f.n,s:f.s,pay:f.pay}));d.fixedSkip=d.fixedSkip||[];
- return renameDishes(d);
+ return addNewItems(renameDishes(d));
 }
 function save(){
  if(!storageOk)return;
@@ -904,7 +921,7 @@ function vNumber(tok){
  return V_NUM[tok]===undefined?null:V_NUM[tok];
 }
 // Как ещё называют блюда вслух. Ключ — название в кассе.
-const V_EXTRA={'Котлета с жареным картофелем':['картошка']};
+const V_EXTRA={'Котлета с жареным картофелем':['картошка'],'Абрикосовый напиток':['абрикос','урюк'],'Сок чёрной смородины':['смородиновый']};
 // Слова после «с»/«без» — уточнение («мясом», «лимоном», «газа»): одно такое слово
 // блюдо не называет, иначе «мясо» превращалось бы в «Курутоб с мясом».
 function vDishWords(m){

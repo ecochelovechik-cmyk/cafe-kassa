@@ -127,7 +127,8 @@ footer b{color:#374151}
 <div id="dish" class="dovl hidden" onclick="if(event.target===this)closeDish()"></div>
 <div id="qr" class="dovl hidden"></div>
 <script src="../lib/qrcode.js"></script>
-<script src="i18n.js"></script>
+<!-- ?v= — меняй при каждой правке i18n.js, иначе телефоны гостей держат старые переводы в кэше -->
+<script src="i18n.js?v=2026-12-13.5"></script>
 <script>
 /* Меню для гостей.
  *
@@ -185,7 +186,10 @@ var MENU = [
   ['Дайао', 7, ''],
   ['Вода без газа', 2, 'water-bottle'],
   ['Сок', 9, 'juice-orange'],
-  ['Махито', 15, '']
+  ['Махито', 15, ''],
+  ['Абрикосовый напиток', 9, 'apricot'],
+  ['Сок чёрной смородины', 9, 'blackcurrant'],
+  ['Энергетик Горилла', 18, 'gorilla']
  ]]
 ];
 

@@ -157,6 +157,9 @@ var DISHNAME = {
   'Спрайт':                       { uz: 'Sprite', tg: 'Спрайт', en: 'Sprite', zh: '雪碧', es: 'Sprite', fr: 'Sprite', pt: 'Sprite' },
   'Вода без газа':                { uz: 'Gazsiz suv', tg: 'Оби бегаз', en: 'Still water', zh: '纯净水', es: 'Agua sin gas', fr: 'Eau plate', pt: 'Água sem gás' },
   'Сок':                          { uz: 'Sharbat', tg: 'Шарбат', en: 'Juice', zh: '果汁', es: 'Zumo', fr: 'Jus', pt: 'Suco' },
+  'Абрикосовый напиток':          { uz: 'Oʻrik ichimligi', tg: 'Нӯшокии зардолу', en: 'Apricot drink', zh: '杏皮饮料', es: 'Bebida de albaricoque', fr: 'Boisson à l’abricot', pt: 'Bebida de damasco' },
+  'Сок чёрной смородины':         { uz: 'Qora smorodina sharbati', tg: 'Шарбати қарағоти сиёҳ', en: 'Blackcurrant juice', zh: '黑加仑汁', es: 'Zumo de grosella negra', fr: 'Jus de cassis', pt: 'Suco de groselha-preta' },
+  'Энергетик Горилла':            { uz: 'Gorilla energetik ichimligi', tg: 'Нӯшокии энергетикии Горилла', en: 'Gorilla energy drink', zh: '大猩猩能量饮料', es: 'Bebida energética Gorilla', fr: 'Boisson énergisante Gorilla', pt: 'Energético Gorilla' },
   'Махито':                       { uz: 'Moxito', tg: 'Мохито', en: 'Mojito', zh: '莫吉托', es: 'Mojito', fr: 'Mojito', pt: 'Mojito' },
   'Мохито':                       { uz: 'Moxito', tg: 'Мохито', en: 'Mojito', zh: '莫吉托', es: 'Mojito', fr: 'Mojito', pt: 'Mojito' }
 };
