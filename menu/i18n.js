@@ -10,6 +10,8 @@
 
 var LANGS = [
   ['ru', 'Рус'],
+  ['uz', 'Oʻzb'],
+  ['tg', 'Тоҷ'],
   ['en', 'Eng'],
   ['zh', '中文'],
   ['es', 'Esp'],
@@ -30,6 +32,31 @@ var UI = {
     noComp: 'Состав уточните у официанта.',
     showTitle: 'Покажите этот экран официанту', showHint: 'Официант отсканирует код — заказ сразу попадёт в кассу.',
     qrDone: 'Официант принял', qrBack: 'Изменить заказ', total: 'Итого'
+  },
+  // Узбекский — латиница (официальная), таджикский — кириллица. Корректор не проверял (13.12.2026).
+  uz: {
+    sub: 'Oʻzbek va tojik taomlari',
+    table: '{n}-stol', street: 'Tashqi {n}-stol', dot: '.',
+    add: 'Qoʻshish', left: 'qoldi:', out: 'tugadi',
+    pcs: 'dona', send: 'Buyurtma berish',
+    footPlain: 'Taomlarni «Qoʻshish» tugmasi bilan tanlang, «Buyurtma berish»ni bosing va ekranni ofitsiantga koʻrsating. Yoki shunchaki <b>ofitsiantni chaqiring</b>.',
+    footTable: 'Taomlarni tanlang, «Buyurtma berish»ni bosing va ekranni ofitsiantga koʻrsating. Sizning joyingiz: ',
+    comp: 'Tarkibi', close: 'Yopish', price: 'Narxi',
+    noComp: 'Tarkibini ofitsiantdan soʻrang.',
+    showTitle: 'Bu ekranni ofitsiantga koʻrsating', showHint: 'Ofitsiant kodni skanerlaydi va buyurtma darhol kassaga tushadi.',
+    qrDone: 'Ofitsiant qabul qildi', qrBack: 'Buyurtmani oʻzgartirish', total: 'Jami'
+  },
+  tg: {
+    sub: 'Таомҳои ӯзбекӣ ва тоҷикӣ',
+    table: 'Мизи {n}', street: 'Мизи берунӣ {n}', dot: '.',
+    add: 'Илова кардан', left: 'боқӣ:', out: 'тамом шуд',
+    pcs: 'дона', send: 'Фармоиш додан',
+    footPlain: 'Таомҳоро бо тугмаи «Илова кардан» интихоб кунед, «Фармоиш додан»-ро пахш кунед ва экранро ба пешхизмат нишон диҳед. Ё танҳо <b>пешхизматро ҷеғ занед</b>.',
+    footTable: 'Таомҳоро интихоб кунед, «Фармоиш додан»-ро пахш кунед ва экранро ба пешхизмат нишон диҳед. Ҷои шумо: ',
+    comp: 'Таркиб', close: 'Пӯшидан', price: 'Нарх',
+    noComp: 'Таркибро аз пешхизмат пурсед.',
+    showTitle: 'Ин экранро ба пешхизмат нишон диҳед', showHint: 'Пешхизмат рамзро скан мекунад ва фармоиш фавран ба касса мерасад.',
+    qrDone: 'Пешхизмат қабул кард', qrBack: 'Тағйир додани фармоиш', total: 'Ҳамагӣ'
   },
   en: {
     sub: 'Uzbek and Tajik cuisine',
@@ -95,12 +122,12 @@ var UI = {
 
 // Категории меню. Ключ — как в кассе.
 var CAT = {
-  'Основные': { en: 'Main dishes', zh: '主菜', es: 'Platos principales', fr: 'Plats principaux', pt: 'Pratos principais' },
-  'Супы':     { en: 'Soups', zh: '汤类', es: 'Sopas', fr: 'Soupes', pt: 'Sopas' },
-  'Салаты':   { en: 'Salads', zh: '沙拉', es: 'Ensaladas', fr: 'Salades', pt: 'Saladas' },
-  'Выпечка':  { en: 'Bread', zh: '面点', es: 'Panadería', fr: 'Pains', pt: 'Pães' },
-  'Напитки':  { en: 'Drinks', zh: '饮品', es: 'Bebidas', fr: 'Boissons', pt: 'Bebidas' },
-  'Прочее':   { en: 'Other', zh: '其他', es: 'Otros', fr: 'Autres', pt: 'Outros' }
+  'Основные': { uz: 'Asosiy taomlar', tg: 'Таомҳои асосӣ', en: 'Main dishes', zh: '主菜', es: 'Platos principales', fr: 'Plats principaux', pt: 'Pratos principais' },
+  'Супы':     { uz: 'Shoʻrvalar', tg: 'Шӯрбоҳо', en: 'Soups', zh: '汤类', es: 'Sopas', fr: 'Soupes', pt: 'Sopas' },
+  'Салаты':   { uz: 'Salatlar', tg: 'Салатҳо', en: 'Salads', zh: '沙拉', es: 'Ensaladas', fr: 'Salades', pt: 'Saladas' },
+  'Выпечка':  { uz: 'Non', tg: 'Нон', en: 'Bread', zh: '面点', es: 'Panadería', fr: 'Pains', pt: 'Pães' },
+  'Напитки':  { uz: 'Ichimliklar', tg: 'Нӯшокиҳо', en: 'Drinks', zh: '饮品', es: 'Bebidas', fr: 'Boissons', pt: 'Bebidas' },
+  'Прочее':   { uz: 'Boshqalar', tg: 'Дигар', en: 'Other', zh: '其他', es: 'Otros', fr: 'Autres', pt: 'Outros' }
 };
 
 /* Названия блюд. Ключ — название в кассе.
@@ -108,30 +135,30 @@ var CAT = {
  * «рисовое блюдо с бараниной» значит заявить состав, которого я не знаю.
  * Когда Рашид даст составы, названия можно будет уточнить вместе с ними. */
 var DISHNAME = {
-  'Плов':                         { en: 'Plov (pilaf)', zh: '抓饭', es: 'Plov (pilaf)', fr: 'Plov (pilaf)', pt: 'Plov (pilaf)' },
-  'Казан-кебаб':                  { en: 'Kazan-kebab', zh: '卡赞烤肉', es: 'Kazán-kebab', fr: 'Kazan-kébab', pt: 'Kazan-kebab' },
-  'Курутоб с мясом':              { en: 'Qurutob with meat', zh: '库鲁托布（配肉）', es: 'Qurutob con carne', fr: 'Qurutob à la viande', pt: 'Qurutob com carne' },
-  'Курутоб':                      { en: 'Qurutob', zh: '库鲁托布', es: 'Qurutob', fr: 'Qurutob', pt: 'Qurutob' },
-  'Манты':                        { en: 'Manti', zh: '曼提', es: 'Manti', fr: 'Manti', pt: 'Manti' },
-  'Котлета с жареным картофелем': { en: 'Cutlet with fried potatoes', zh: '肉饼配煎土豆', es: 'Filete ruso con patatas fritas', fr: 'Croquette et pommes de terre sautées', pt: 'Bife à milanesa com batatas' },
-  'Чахохбили':                    { en: 'Chakhokhbili', zh: '恰霍赫比利', es: 'Chajojbili', fr: 'Tchakhokhbili', pt: 'Chakhokhbili' },
-  'Шурпа':                        { en: 'Shurpa', zh: '舒尔帕汤', es: 'Shurpa', fr: 'Chorba (Shurpa)', pt: 'Shurpa' },
-  'Мастава':                      { en: 'Mastava', zh: '马斯塔瓦汤', es: 'Mastava', fr: 'Mastava', pt: 'Mastava' },
-  'Чечевичный суп':               { en: 'Lentil soup', zh: '扁豆汤', es: 'Sopa de lentejas', fr: 'Soupe de lentilles', pt: 'Sopa de lentilha' },
-  'Оливье':                       { en: 'Olivier salad', zh: '奥利维耶沙拉', es: 'Ensaladilla Olivier', fr: 'Salade Olivier', pt: 'Salada Olivier' },
-  'Свежий салат':                 { en: 'Fresh salad', zh: '鲜蔬沙拉', es: 'Ensalada fresca', fr: 'Salade fraîche', pt: 'Salada fresca' },
-  'Лепёшка':                      { en: 'Lepyoshka (flatbread)', zh: '烤饼', es: 'Pan plano (lepyoshka)', fr: 'Galette (lepiochka)', pt: 'Pão achatado (lepyoshka)' },
-  'Чай с лимоном':                { en: 'Tea with lemon', zh: '柠檬茶', es: 'Té con limón', fr: 'Thé au citron', pt: 'Chá com limão' },
-  'Кефир':                        { en: 'Kefir', zh: '开菲尔酸奶', es: 'Kéfir', fr: 'Képhir', pt: 'Kefir' },
-  'Дайао':                        { en: 'Dayao', zh: '大窑', es: 'Dayao', fr: 'Dayao', pt: 'Dayao' },
-  'Кола 0.33':                    { en: 'Cola 0.33', zh: '可乐 0.33', es: 'Cola 0,33', fr: 'Cola 0,33', pt: 'Cola 0,33' },
-  'Пепси':                        { en: 'Pepsi', zh: '百事可乐', es: 'Pepsi', fr: 'Pepsi', pt: 'Pepsi' },
-  'Фанта':                        { en: 'Fanta', zh: '芬达', es: 'Fanta', fr: 'Fanta', pt: 'Fanta' },
-  'Спрайт':                       { en: 'Sprite', zh: '雪碧', es: 'Sprite', fr: 'Sprite', pt: 'Sprite' },
-  'Вода без газа':                { en: 'Still water', zh: '纯净水', es: 'Agua sin gas', fr: 'Eau plate', pt: 'Água sem gás' },
-  'Сок':                          { en: 'Juice', zh: '果汁', es: 'Zumo', fr: 'Jus', pt: 'Suco' },
-  'Махито':                       { en: 'Mojito', zh: '莫吉托', es: 'Mojito', fr: 'Mojito', pt: 'Mojito' },
-  'Мохито':                       { en: 'Mojito', zh: '莫吉托', es: 'Mojito', fr: 'Mojito', pt: 'Mojito' }
+  'Плов':                         { uz: 'Palov', tg: 'Палав', en: 'Plov (pilaf)', zh: '抓饭', es: 'Plov (pilaf)', fr: 'Plov (pilaf)', pt: 'Plov (pilaf)' },
+  'Казан-кебаб':                  { uz: 'Qozon kabob', tg: 'Қазон-кабоб', en: 'Kazan-kebab', zh: '卡赞烤肉', es: 'Kazán-kebab', fr: 'Kazan-kébab', pt: 'Kazan-kebab' },
+  'Курутоб с мясом':              { uz: 'Goʻshtli qurutob', tg: 'Қурутоби гӯштӣ', en: 'Qurutob with meat', zh: '库鲁托布（配肉）', es: 'Qurutob con carne', fr: 'Qurutob à la viande', pt: 'Qurutob com carne' },
+  'Курутоб':                      { uz: 'Qurutob', tg: 'Қурутоб', en: 'Qurutob', zh: '库鲁托布', es: 'Qurutob', fr: 'Qurutob', pt: 'Qurutob' },
+  'Манты':                        { uz: 'Manti', tg: 'Манту', en: 'Manti', zh: '曼提', es: 'Manti', fr: 'Manti', pt: 'Manti' },
+  'Котлета с жареным картофелем': { uz: 'Kotlet va qovurilgan kartoshka', tg: 'Котлет бо картошкаи бирён', en: 'Cutlet with fried potatoes', zh: '肉饼配煎土豆', es: 'Filete ruso con patatas fritas', fr: 'Croquette et pommes de terre sautées', pt: 'Bife à milanesa com batatas' },
+  'Чахохбили':                    { uz: 'Chaxoxbili', tg: 'Чахохбили', en: 'Chakhokhbili', zh: '恰霍赫比利', es: 'Chajojbili', fr: 'Tchakhokhbili', pt: 'Chakhokhbili' },
+  'Шурпа':                        { uz: 'Shoʻrva', tg: 'Шӯрбо', en: 'Shurpa', zh: '舒尔帕汤', es: 'Shurpa', fr: 'Chorba (Shurpa)', pt: 'Shurpa' },
+  'Мастава':                      { uz: 'Mastava', tg: 'Мастава', en: 'Mastava', zh: '马斯塔瓦汤', es: 'Mastava', fr: 'Mastava', pt: 'Mastava' },
+  'Чечевичный суп':               { uz: 'Yasmiq shoʻrva', tg: 'Шӯрбои наск', en: 'Lentil soup', zh: '扁豆汤', es: 'Sopa de lentejas', fr: 'Soupe de lentilles', pt: 'Sopa de lentilha' },
+  'Оливье':                       { uz: 'Olivye salati', tg: 'Салати Оливе', en: 'Olivier salad', zh: '奥利维耶沙拉', es: 'Ensaladilla Olivier', fr: 'Salade Olivier', pt: 'Salada Olivier' },
+  'Свежий салат':                 { uz: 'Yangi salat', tg: 'Салати тару тоза', en: 'Fresh salad', zh: '鲜蔬沙拉', es: 'Ensalada fresca', fr: 'Salade fraîche', pt: 'Salada fresca' },
+  'Лепёшка':                      { uz: 'Non', tg: 'Нон', en: 'Lepyoshka (flatbread)', zh: '烤饼', es: 'Pan plano (lepyoshka)', fr: 'Galette (lepiochka)', pt: 'Pão achatado (lepyoshka)' },
+  'Чай с лимоном':                { uz: 'Limonli choy', tg: 'Чой бо лимӯ', en: 'Tea with lemon', zh: '柠檬茶', es: 'Té con limón', fr: 'Thé au citron', pt: 'Chá com limão' },
+  'Кефир':                        { uz: 'Kefir', tg: 'Кефир', en: 'Kefir', zh: '开菲尔酸奶', es: 'Kéfir', fr: 'Képhir', pt: 'Kefir' },
+  'Дайао':                        { uz: 'Dayao', tg: 'Дайао', en: 'Dayao', zh: '大窑', es: 'Dayao', fr: 'Dayao', pt: 'Dayao' },
+  'Кола 0.33':                    { uz: 'Kola 0,33', tg: 'Кола 0,33', en: 'Cola 0.33', zh: '可乐 0.33', es: 'Cola 0,33', fr: 'Cola 0,33', pt: 'Cola 0,33' },
+  'Пепси':                        { uz: 'Pepsi', tg: 'Пепси', en: 'Pepsi', zh: '百事可乐', es: 'Pepsi', fr: 'Pepsi', pt: 'Pepsi' },
+  'Фанта':                        { uz: 'Fanta', tg: 'Фанта', en: 'Fanta', zh: '芬达', es: 'Fanta', fr: 'Fanta', pt: 'Fanta' },
+  'Спрайт':                       { uz: 'Sprite', tg: 'Спрайт', en: 'Sprite', zh: '雪碧', es: 'Sprite', fr: 'Sprite', pt: 'Sprite' },
+  'Вода без газа':                { uz: 'Gazsiz suv', tg: 'Оби бегаз', en: 'Still water', zh: '纯净水', es: 'Agua sin gas', fr: 'Eau plate', pt: 'Água sem gás' },
+  'Сок':                          { uz: 'Sharbat', tg: 'Шарбат', en: 'Juice', zh: '果汁', es: 'Zumo', fr: 'Jus', pt: 'Suco' },
+  'Махито':                       { uz: 'Moxito', tg: 'Мохито', en: 'Mojito', zh: '莫吉托', es: 'Mojito', fr: 'Mojito', pt: 'Mojito' },
+  'Мохито':                       { uz: 'Moxito', tg: 'Мохито', en: 'Mojito', zh: '莫吉托', es: 'Mojito', fr: 'Mojito', pt: 'Mojito' }
 };
 
 /* 🔴 СОСТАВ БЛЮД. Пусто — Рашид ещё не давал данные.
@@ -149,6 +176,8 @@ var COMP = {
   // чёрный перец и зира — это раскрыто во всех блюдах, где он написал «специи».
   'Плов': {
     ru: ['говядина', 'рис', 'морковь', 'лук', 'растительное масло', 'соль', 'перец чёрный', 'зира'],
+    uz: ['mol goʻshti', 'guruch', 'sabzi', 'piyoz', 'oʻsimlik yogʻi', 'tuz', 'qora murch', 'zira'],
+    tg: ['гӯшти гов', 'биринҷ', 'сабзӣ', 'пиёз', 'равғани растанӣ', 'намак', 'мурчи сиёҳ', 'зира'],
     en: ['beef', 'rice', 'carrot', 'onion', 'vegetable oil', 'salt', 'black pepper', 'cumin'],
     zh: ['牛肉', '大米', '胡萝卜', '洋葱', '植物油', '盐', '黑胡椒', '孜然'],
     es: ['ternera', 'arroz', 'zanahoria', 'cebolla', 'aceite vegetal', 'sal', 'pimienta negra', 'comino'],
@@ -157,6 +186,8 @@ var COMP = {
   },
   'Свежий салат': {
     ru: ['помидор', 'огурец', 'лук', 'зелень'],
+    uz: ['pomidor', 'bodring', 'piyoz', 'koʻkatlar'],
+    tg: ['помидор', 'бодиринг', 'пиёз', 'кабудӣ'],
     en: ['tomato', 'cucumber', 'onion', 'fresh herbs'],
     zh: ['番茄', '黄瓜', '洋葱', '香草'],
     es: ['tomate', 'pepino', 'cebolla', 'hierbas frescas'],
@@ -165,6 +196,8 @@ var COMP = {
   },
   'Оливье': {
     ru: ['куриное мясо', 'картофель', 'морковь', 'яйца куриные', 'зелёный горошек', 'солёный огурец', 'майонез'],
+    uz: ['tovuq goʻshti', 'kartoshka', 'sabzi', 'tovuq tuxumi', 'koʻk noʻxat', 'tuzlangan bodring', 'mayonez'],
+    tg: ['гӯшти мурғ', 'картошка', 'сабзӣ', 'тухми мурғ', 'нахӯди сабз', 'бодиринги шӯр', 'майонез'],
     en: ['chicken', 'potato', 'carrot', 'eggs', 'green peas', 'pickled cucumber', 'mayonnaise'],
     zh: ['鸡肉', '土豆', '胡萝卜', '鸡蛋', '青豌豆', '腌黄瓜', '蛋黄酱'],
     es: ['pollo', 'patata', 'zanahoria', 'huevo', 'guisantes', 'pepinillo', 'mayonesa'],
@@ -173,6 +206,8 @@ var COMP = {
   },
   'Казан-кебаб': {
     ru: ['баранина', 'жареный картофель', 'растительное масло', 'соль', 'перец чёрный', 'зира'],
+    uz: ['qoʻy goʻshti', 'qovurilgan kartoshka', 'oʻsimlik yogʻi', 'tuz', 'qora murch', 'zira'],
+    tg: ['гӯшти гӯсфанд', 'картошкаи бирён', 'равғани растанӣ', 'намак', 'мурчи сиёҳ', 'зира'],
     en: ['lamb', 'fried potatoes', 'vegetable oil', 'salt', 'black pepper', 'cumin'],
     zh: ['羊肉', '炸土豆', '植物油', '盐', '黑胡椒', '孜然'],
     es: ['cordero', 'patatas fritas', 'aceite vegetal', 'sal', 'pimienta negra', 'comino'],
@@ -181,6 +216,8 @@ var COMP = {
   },
   'Шурпа': {
     ru: ['говядина', 'лук', 'морковь', 'картофель', 'помидор', 'болгарский перец', 'нут', 'соль', 'перец чёрный', 'зира'],
+    uz: ['mol goʻshti', 'piyoz', 'sabzi', 'kartoshka', 'pomidor', 'bulgar qalampiri', 'noʻxat', 'tuz', 'qora murch', 'zira'],
+    tg: ['гӯшти гов', 'пиёз', 'сабзӣ', 'картошка', 'помидор', 'қаламфури булғорӣ', 'нахӯд', 'намак', 'мурчи сиёҳ', 'зира'],
     en: ['beef', 'onion', 'carrot', 'potato', 'tomato', 'bell pepper', 'chickpeas', 'salt', 'black pepper', 'cumin'],
     zh: ['牛肉', '洋葱', '胡萝卜', '土豆', '番茄', '甜椒', '鹰嘴豆', '盐', '黑胡椒', '孜然'],
     es: ['ternera', 'cebolla', 'zanahoria', 'patata', 'tomate', 'pimiento', 'garbanzos', 'sal', 'pimienta negra', 'comino'],
@@ -189,6 +226,8 @@ var COMP = {
   },
   'Мастава': {
     ru: ['говядина', 'растительное масло', 'лук', 'морковь', 'картофель', 'болгарский перец', 'рис', 'нут', 'соль', 'перец чёрный', 'зира'],
+    uz: ['mol goʻshti', 'oʻsimlik yogʻi', 'piyoz', 'sabzi', 'kartoshka', 'bulgar qalampiri', 'guruch', 'noʻxat', 'tuz', 'qora murch', 'zira'],
+    tg: ['гӯшти гов', 'равғани растанӣ', 'пиёз', 'сабзӣ', 'картошка', 'қаламфури булғорӣ', 'биринҷ', 'нахӯд', 'намак', 'мурчи сиёҳ', 'зира'],
     en: ['beef', 'vegetable oil', 'onion', 'carrot', 'potato', 'bell pepper', 'rice', 'chickpeas', 'salt', 'black pepper', 'cumin'],
     zh: ['牛肉', '植物油', '洋葱', '胡萝卜', '土豆', '甜椒', '大米', '鹰嘴豆', '盐', '黑胡椒', '孜然'],
     es: ['ternera', 'aceite vegetal', 'cebolla', 'zanahoria', 'patata', 'pimiento', 'arroz', 'garbanzos', 'sal', 'pimienta negra', 'comino'],
@@ -197,6 +236,8 @@ var COMP = {
   },
   'Чахохбили': {
     ru: ['курица', 'растительное масло', 'лук', 'томатная паста', 'помидоры', 'болгарский перец', 'базилик', 'соль', 'перец чёрный', 'зира'],
+    uz: ['tovuq goʻshti', 'oʻsimlik yogʻi', 'piyoz', 'tomat pastasi', 'pomidor', 'bulgar qalampiri', 'rayhon', 'tuz', 'qora murch', 'zira'],
+    tg: ['гӯшти мурғ', 'равғани растанӣ', 'пиёз', 'хамираи помидор', 'помидор', 'қаламфури булғорӣ', 'райҳон', 'намак', 'мурчи сиёҳ', 'зира'],
     en: ['chicken', 'vegetable oil', 'onion', 'tomato paste', 'tomatoes', 'bell pepper', 'basil', 'salt', 'black pepper', 'cumin'],
     zh: ['鸡肉', '植物油', '洋葱', '番茄酱', '番茄', '甜椒', '罗勒', '盐', '黑胡椒', '孜然'],
     es: ['pollo', 'aceite vegetal', 'cebolla', 'pasta de tomate', 'tomates', 'pimiento', 'albahaca', 'sal', 'pimienta negra', 'comino'],
@@ -205,6 +246,8 @@ var COMP = {
   },
   'Чечевичный суп': {
     ru: ['чечевица', 'маргарин', 'лук', 'морковь', 'картофель', 'соль', 'перец чёрный', 'зира'],
+    uz: ['yasmiq', 'margarin', 'piyoz', 'sabzi', 'kartoshka', 'tuz', 'qora murch', 'zira'],
+    tg: ['наск', 'маргарин', 'пиёз', 'сабзӣ', 'картошка', 'намак', 'мурчи сиёҳ', 'зира'],
     en: ['lentils', 'margarine', 'onion', 'carrot', 'potato', 'salt', 'black pepper', 'cumin'],
     zh: ['扁豆', '人造黄油', '洋葱', '胡萝卜', '土豆', '盐', '黑胡椒', '孜然'],
     es: ['lentejas', 'margarina', 'cebolla', 'zanahoria', 'patata', 'sal', 'pimienta negra', 'comino'],
@@ -213,6 +256,8 @@ var COMP = {
   },
   'Курутоб с мясом': {
     ru: ['айран', 'слоёное тесто', 'говядина', 'помидор', 'огурцы', 'зелень', 'соль'],
+    uz: ['ayron', 'qatlamali xamir', 'mol goʻshti', 'pomidor', 'bodring', 'koʻkatlar', 'tuz'],
+    tg: ['айрон', 'хамири қабат-қабат', 'гӯшти гов', 'помидор', 'бодиринг', 'кабудӣ', 'намак'],
     en: ['ayran (fermented milk)', 'puff pastry', 'beef', 'tomato', 'cucumber', 'fresh herbs', 'salt'],
     zh: ['艾兰发酵奶饮', '千层酥皮', '牛肉', '番茄', '黄瓜', '香草', '盐'],
     es: ['ayrán (leche fermentada)', 'hojaldre', 'ternera', 'tomate', 'pepino', 'hierbas frescas', 'sal'],
@@ -221,6 +266,8 @@ var COMP = {
   },
   'Курутоб': {
     ru: ['айран', 'слоёное тесто', 'помидор', 'огурцы', 'зелень', 'соль'],
+    uz: ['ayron', 'qatlamali xamir', 'pomidor', 'bodring', 'koʻkatlar', 'tuz'],
+    tg: ['айрон', 'хамири қабат-қабат', 'помидор', 'бодиринг', 'кабудӣ', 'намак'],
     en: ['ayran (fermented milk)', 'puff pastry', 'tomato', 'cucumber', 'fresh herbs', 'salt'],
     zh: ['艾兰发酵奶饮', '千层酥皮', '番茄', '黄瓜', '香草', '盐'],
     es: ['ayrán (leche fermentada)', 'hojaldre', 'tomate', 'pepino', 'hierbas frescas', 'sal'],
@@ -229,6 +276,8 @@ var COMP = {
   },
   'Котлета с жареным картофелем': {
     ru: ['курица', 'сливочное масло', 'жареный картофель', 'соус', 'соль', 'перец чёрный', 'зира'],
+    uz: ['tovuq goʻshti', 'sariyogʻ', 'qovurilgan kartoshka', 'sous', 'tuz', 'qora murch', 'zira'],
+    tg: ['гӯшти мурғ', 'равғани маска', 'картошкаи бирён', 'соус', 'намак', 'мурчи сиёҳ', 'зира'],
     en: ['chicken', 'butter', 'fried potatoes', 'sauce', 'salt', 'black pepper', 'cumin'],
     zh: ['鸡肉', '黄油', '炸土豆', '酱汁', '盐', '黑胡椒', '孜然'],
     es: ['pollo', 'mantequilla', 'patatas fritas', 'salsa', 'sal', 'pimienta negra', 'comino'],
@@ -237,6 +286,8 @@ var COMP = {
   },
   'Лепёшка': {
     ru: ['мука', 'вода', 'соль'],
+    uz: ['bugʻdoy uni', 'suv', 'tuz'],
+    tg: ['орди гандум', 'об', 'намак'],
     en: ['wheat flour', 'water', 'salt'],
     zh: ['小麦面粉', '水', '盐'],
     es: ['harina de trigo', 'agua', 'sal'],
