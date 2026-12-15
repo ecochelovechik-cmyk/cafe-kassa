@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-13.7';
+const APP_VERSION='2026-12-15.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -1400,7 +1400,7 @@ function renderHistory(){
    h+=`<div class="sect">${today?'Сегодня':d.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})} <span class="small">${dayList.length} зак. · ${money(dsum)}</span></div>`;
   }
   let title=k==='deliv'?'Заказ №'+(o.num||'—'):esc(orderName(o))+' <span class="small">№'+(o.num||'—')+'</span>';
-  h+=`<div class="row" ${o.void?'style="opacity:.55"':''}><span><span class="badge ${KINDS[k].c}">${KINDS[k].t}</span> <b>${title}</b>${o.void?' <span class="badge b-void">✕ аннулирован</span>':''}<br><span class="small">${d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})} · ${o.items.length} поз. · ${esc(o.pay||'—')}${(+o.courier)?' · 🚴 −'+money(o.courier):''}</span></span><b style="${o.void?'text-decoration:line-through;color:#9ca3af':''}">${money(o.total)}</b><span class="actions"><button onclick="openHistOrder(${i})">Что заказали</button><button onclick="reprint(${i})">🖨</button></span></div>`;
+  h+=`<div class="row" ${o.void?'style="opacity:.55"':''}><span><span class="badge ${KINDS[k].c}">${KINDS[k].t}</span> <b>${title}</b>${o.void?' <span class="badge b-void">✕ аннулирован</span>':''}<br><span class="small">${d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})} · ${o.items.length} поз. · ${esc(o.pay||'—')}${o.auto?' · забыт, закрыт со сменой':''}${(+o.courier)?' · 🚴 −'+money(o.courier):''}</span></span><b style="${o.void?'text-decoration:line-through;color:#9ca3af':''}">${money(o.total)}</b><span class="actions"><button onclick="openHistOrder(${i})">Что заказали</button><button onclick="reprint(${i})">🖨</button></span></div>`;
  });
  if(list.length>200)h+='<p class="small muted">Показаны последние 200 заказов из '+list.length+'. Полный список — «⚙️ Данные» → выгрузка в CSV.</p>';
  h+='</div>';
@@ -2107,20 +2107,26 @@ function shiftScreen(){
  document.getElementById('bar').classList.add('hidden');
  // перерисовка после подсчёта казана не должна терять уже введённые наличные
  let keepFact=(document.getElementById('fact')||{}).value||'';
- let list=shiftOrders(),from=shiftFrom();
+ let ft=forgottenTables(),ftSum=ft.reduce((a,f)=>a+f.total,0);
+ // забытые столы закроются наличными при закрытии смены — показываем итоги уже с ними
+ let list=shiftOrders().concat(ft.map(f=>({...f,pay:'Наличные',courier:0}))),from=shiftFrom();
  let sum=list.reduce((a,o)=>a+o.total,0);
  let cour=list.reduce((a,o)=>a+(+o.courier||0),0);
  let cost=list.reduce((a,o)=>a+orderCost(o),0);
  let cash=list.filter(o=>o.pay==='Наличные').reduce((a,o)=>a+o.total,0);
- let openLeft=Object.keys(db.open).length+Object.keys(db.delivery).length;
+ let openLeft=Object.keys(db.delivery).length;
  let h=`<div class="panel"><h2>Закрытие смены</h2>`+
   `<p class="small">С ${from.toLocaleString('ru-RU')} по ${new Date().toLocaleString('ru-RU')}</p>`;
- if(openLeft)h+=`<div class="warn">⚠️ Есть незакрытые заказы: <b>${openLeft}</b>. Они не попадут в эту смену — сначала рассчитайте гостей.</div>`;
+ if(openLeft)h+=`<div class="warn">⚠️ Есть незакрытые доставки: <b>${openLeft}</b>. Они не попадут в эту смену — сначала рассчитайте гостей.</div>`;
+ if(ft.length)h+=`<div class="warn">⚠️ Не закрыты столы: <b>${ft.map(f=>esc(f.label)+' '+money(f.total)).join(', ')}</b>. При закрытии смены они закроются как оплаченные наличными — уже учтено в итогах ниже.</div>`;
  h+=kazanBlock()+'<div class="sect">Итоги смены</div>';
- let ex=opex(from), wc=wasteCost(from), bal=balances(from), mustCash=bal['Наличные'].bal;
+ let ex=opex(from), wc=wasteCost(from), bal=balances(from);
+ if(ftSum){bal['Наличные'].sale+=ftSum;bal['Наличные'].bal+=ftSum}
+ let mustCash=bal['Наличные'].bal;
  let late=list.filter(o=>o.late).reduce((a,o)=>a+o.total,0);
  h+=`<div class="row"><span>Чеков за смену</span><b>${list.length}</b></div>`+
   `<div class="row"><span>Выручка</span><b>${money(sum)}</b></div>`+
+  (ftSum?`<div class="row"><span class="small">в т.ч. забытые столы</span><span>${money(ftSum)}</span></div>`:'')+
   (late?`<div class="row"><span class="small">в т.ч. дописано при закрытии</span><span>${money(late)}</span></div>`:'');
  allPays().forEach(pm=>{
   let v=list.filter(o=>o.pay===pm).reduce((a,o)=>a+o.total,0);
@@ -2143,7 +2149,25 @@ function shiftScreen(){
   `<div class="actions"><button onclick="show('reports')">← Отмена</button><button class="primary" onclick="closeShift()">🔒 Закрыть смену и напечатать</button></div></div>`;
  document.getElementById('reports').innerHTML=h;
 }
+// Забытые столы (Рашид 15.12.2026): при закрытии смены открытые столы закрываются
+// как оплаченные наличными, с пометкой auto — в отчёте смены видно, какие и на сколько.
+function forgottenTables(){
+ return Object.keys(db.open).filter(k=>(db.open[k].items||[]).length).map(k=>{
+  let o=db.open[k],sub=total(o),disc=+o.discount||0;
+  return {k,label:tableName(k),items:o.items,subtotal:sub,discount:disc,total:Math.max(0,sub-disc)};
+ });
+}
+function autoCloseTables(){
+ let t=new Date(Date.now()-1).toISOString(),done=forgottenTables()
+.map(f=>{
+  let rec={num:db.counter++,type:'table',id:f.k,label:f.label,items:f.items,subtotal:f.subtotal,discount:f.discount,total:f.total,courier:0,pay:'Наличные',auto:true,time:t};
+  db.orders.push(rec);stockApply(rec.items,-1);return rec;
+ });
+ Object.keys(db.open).forEach(k=>delete db.open[k]);   // пустые столы тоже освобождаем
+ return done;
+}
 function closeShift(){
+ let ft=forgottenTables(),ftSum=ft.reduce((a,f)=>a+f.total,0);
  let list=shiftOrders(),from=shiftFrom();
  let sum=list.reduce((a,o)=>a+o.total,0);
  let cour=list.reduce((a,o)=>a+(+o.courier||0),0);
@@ -2155,10 +2179,17 @@ function closeShift(){
  let must=bal['Наличные'].bal;
  let km=kazanMissing();
  if(km.length&&!confirm('Не разобраны непробитые порции: '+km.map(r=>r.m.n+' '+qtyText(r.diff)).join(', ')+'.\n\nЗакрыть смену, не внося их?'))return;
- if(!list.length&&!confirm('За смену не было ни одного чека. Всё равно закрыть смену?'))return;
- if(!confirm('Закрыть смену?\n\nВыручка '+money(sum)+', чеков '+list.length+'.\nПосле закрытия начнётся новая смена.'))return;
+ if(!list.length&&!ft.length&&!confirm('За смену не было ни одного чека. Всё равно закрыть смену?'))return;
+ if(!confirm('Закрыть смену?\n\n'+(ft.length?'Открытые столы закроются как оплаченные наличными: '+ft.map(f=>f.label+' '+money(f.total)).join(', ')+'.\n\n':'')+
+  'Выручка '+money(sum+ftSum)+', чеков '+(list.length+ft.length)+'.\nПосле закрытия начнётся новая смена.'))return;
+ let auto=autoCloseTables();
+ if(auto.length){              // итоги считаем заново: в них вошли закрытые столы
+  list=shiftOrders();sum=list.reduce((a,o)=>a+o.total,0);cost=list.reduce((a,o)=>a+orderCost(o),0);
+  cash=list.filter(o=>o.pay==='Наличные').reduce((a,o)=>a+o.total,0);bal=balances(from);must=bal['Наличные'].bal;
+ }
  let rec={n:(db.shifts.length+1),from:from.toISOString(),to:new Date().toISOString(),
-  count:list.length,late:list.filter(o=>o.late).reduce((a,o)=>a+o.total,0),sum,cost,courier:cour,expenses:ex,waste:wc,profit:sum-cost-cour-ex-wc,cash,must,fact,
+  count:list.length,late:list.filter(o=>o.late).reduce((a,o)=>a+o.total,0),
+  auto:auto.map(o=>({label:o.label,total:o.total})),sum,cost,courier:cour,expenses:ex,waste:wc,profit:sum-cost-cour-ex-wc,cash,must,fact,
   bal:allPays().map(pm=>[pm,bal[pm].bal]).filter(x=>x[1]),
   ops:ops.map(o=>({dir:o.dir,cat:o.cat,sum:o.sum,pay:o.pay})),
   pays:allPays().map(pm=>[pm,list.filter(o=>o.pay===pm).reduce((a,o)=>a+o.total,0)]).filter(x=>x[1])};
@@ -2177,6 +2208,7 @@ function printShift(r){
   `<div class="r"><span>Выручка</span><span>${money(r.sum)}</span></div>`;
  r.pays.forEach(([pm,v])=>h+=`<div class="r"><span>  ${pm}</span><span>${money(v)}</span></div>`);
  if(r.late)h+=`<div class="r"><span>  дописано при закрытии</span><span>${money(r.late)}</span></div>`;
+ (r.auto||[]).forEach(a=>h+=`<div class="r"><span>  забыт: ${esc(a.label)}</span><span>${money(a.total)}</span></div>`);
  if(r.cost)h+=`<div class="r"><span>Себестоимость</span><span>-${money(r.cost)}</span></div>`;
  if(r.courier)h+=`<div class="r"><span>Курьерам</span><span>-${money(r.courier)}</span></div>`;
  if(r.expenses)h+=`<div class="r"><span>Расходы</span><span>-${money(r.expenses)}</span></div>`;
@@ -2552,7 +2584,7 @@ function fullReport(){
   `<tr class="${o.void?'void':''}"><td>${o.num||''}</td><td>${dt(o.time)}</td><td>${esc(orderName(o))}</td>
    <td>${(o.items||[]).map(x=>esc(x.name)+' ×'+qtyText(x.qty)+(x.note?' ('+esc(x.note)+')':'')).join('<br>')}</td>
    <td class="r">${m(o.subtotal||o.total)}</td><td class="r">${o.discount?'−'+m(o.discount):''}</td>
-   <td class="r"><b>${m(o.total)}</b></td><td>${esc(o.pay||'')}</td>
+   <td class="r"><b>${m(o.total)}</b></td><td>${esc(o.pay||'')}${o.auto?' (забыт, закрыт со сменой)':''}</td>
    <td class="r">${(+o.courier)?'−'+m(o.courier):''}</td>
    <td>${o.void?'аннулирован'+(o.void.reason?': '+esc(o.void.reason):''):''}</td></tr>`);
  page('sales','Чеки — все продажи',
