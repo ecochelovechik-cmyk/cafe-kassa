@@ -31,7 +31,8 @@ var UI = {
     comp: 'Состав', close: 'Закрыть', price: 'Цена',
     noComp: 'Состав уточните у официанта.',
     showTitle: 'Покажите этот экран официанту', showHint: 'Официант отсканирует код — заказ сразу попадёт в кассу.',
-    qrDone: 'Официант принял', qrBack: 'Изменить заказ', total: 'Итого'
+    qrDone: 'Официант принял', qrBack: 'Изменить заказ', total: 'Итого',
+    sentTitle: 'Заказ отправлен', sentHint: 'Официант уже видит его в кассе и скоро подойдёт.', ok: 'Хорошо'
   },
   // Узбекский — латиница (официальная), таджикский — кириллица. Корректор не проверял (13.12.2026).
   uz: {
@@ -44,7 +45,8 @@ var UI = {
     comp: 'Tarkibi', close: 'Yopish', price: 'Narxi',
     noComp: 'Tarkibini ofitsiantdan soʻrang.',
     showTitle: 'Bu ekranni ofitsiantga koʻrsating', showHint: 'Ofitsiant kodni skanerlaydi va buyurtma darhol kassaga tushadi.',
-    qrDone: 'Ofitsiant qabul qildi', qrBack: 'Buyurtmani oʻzgartirish', total: 'Jami'
+    qrDone: 'Ofitsiant qabul qildi', qrBack: 'Buyurtmani oʻzgartirish', total: 'Jami',
+    sentTitle: 'Buyurtma yuborildi', sentHint: 'Ofitsiant uni kassada koʻrib turibdi va tez orada keladi.', ok: 'Yaxshi'
   },
   tg: {
     sub: 'Таомҳои ӯзбекӣ ва тоҷикӣ',
@@ -56,7 +58,8 @@ var UI = {
     comp: 'Таркиб', close: 'Пӯшидан', price: 'Нарх',
     noComp: 'Таркибро аз пешхизмат пурсед.',
     showTitle: 'Ин экранро ба пешхизмат нишон диҳед', showHint: 'Пешхизмат рамзро скан мекунад ва фармоиш фавран ба касса мерасад.',
-    qrDone: 'Пешхизмат қабул кард', qrBack: 'Тағйир додани фармоиш', total: 'Ҳамагӣ'
+    qrDone: 'Пешхизмат қабул кард', qrBack: 'Тағйир додани фармоиш', total: 'Ҳамагӣ',
+    sentTitle: 'Фармоиш фиристода шуд', sentHint: 'Пешхизмат онро дар касса мебинад ва ба зудӣ меояд.', ok: 'Хуб'
   },
   en: {
     sub: 'Uzbek and Tajik cuisine',
@@ -68,7 +71,8 @@ var UI = {
     comp: 'Ingredients', close: 'Close', price: 'Price',
     noComp: 'Please ask the waiter about the ingredients.',
     showTitle: 'Show this screen to the waiter', showHint: 'The waiter will scan the code and your order goes straight to the till.',
-    qrDone: 'Waiter has it', qrBack: 'Change order', total: 'Total'
+    qrDone: 'Waiter has it', qrBack: 'Change order', total: 'Total',
+    sentTitle: 'Order sent', sentHint: 'The waiter can already see it at the till and will be with you shortly.', ok: 'OK'
   },
   zh: {
     sub: '乌兹别克与塔吉克风味',
@@ -80,7 +84,8 @@ var UI = {
     comp: '配料', close: '关闭', price: '价格',
     noComp: '配料详情请询问服务员。',
     showTitle: '请向服务员出示此页面', showHint: '服务员扫码后，订单会直接进入收银系统。',
-    qrDone: '服务员已接单', qrBack: '修改订单', total: '合计'
+    qrDone: '服务员已接单', qrBack: '修改订单', total: '合计',
+    sentTitle: '订单已发送', sentHint: '服务员已在收银台看到您的订单，马上就来。', ok: '好的'
   },
   es: {
     sub: 'Cocina uzbeka y tayika',
@@ -92,7 +97,8 @@ var UI = {
     comp: 'Ingredientes', close: 'Cerrar', price: 'Precio',
     noComp: 'Consulte los ingredientes con el camarero.',
     showTitle: 'Muestre esta pantalla al camarero', showHint: 'El camarero escaneará el código y su pedido pasará directo a caja.',
-    qrDone: 'El camarero lo tiene', qrBack: 'Cambiar pedido', total: 'Total'
+    qrDone: 'El camarero lo tiene', qrBack: 'Cambiar pedido', total: 'Total',
+    sentTitle: 'Pedido enviado', sentHint: 'El camarero ya lo ve en caja y vendrá enseguida.', ok: 'De acuerdo'
   },
   fr: {
     sub: 'Cuisine ouzbèke et tadjike',
@@ -104,7 +110,8 @@ var UI = {
     comp: 'Ingrédients', close: 'Fermer', price: 'Prix',
     noComp: 'Demandez les ingrédients au serveur.',
     showTitle: 'Montrez cet écran au serveur', showHint: 'Le serveur scannera le code et votre commande arrivera directement en caisse.',
-    qrDone: 'Le serveur l’a prise', qrBack: 'Modifier la commande', total: 'Total'
+    qrDone: 'Le serveur l’a prise', qrBack: 'Modifier la commande', total: 'Total',
+    sentTitle: 'Commande envoyée', sentHint: 'Le serveur la voit déjà en caisse et arrive tout de suite.', ok: 'D’accord'
   },
   pt: {
     sub: 'Cozinha uzbeque e tajique',
@@ -116,7 +123,8 @@ var UI = {
     comp: 'Ingredientes', close: 'Fechar', price: 'Preço',
     noComp: 'Pergunte ao garçom sobre os ingredientes.',
     showTitle: 'Mostre esta tela ao garçom', showHint: 'O garçom vai escanear o código e o pedido vai direto para o caixa.',
-    qrDone: 'O garçom recebeu', qrBack: 'Alterar pedido', total: 'Total'
+    qrDone: 'O garçom recebeu', qrBack: 'Alterar pedido', total: 'Total',
+    sentTitle: 'Pedido enviado', sentHint: 'O garçom já está vendo no caixa e vem em seguida.', ok: 'OK'
   }
 };
 

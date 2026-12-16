@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-15.1';
+const APP_VERSION='2026-12-16.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -358,7 +358,10 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
    опрашивает — касса работает как раньше, полностью офлайн. */
 const POLL_MS=6000;
 let guestOrders=[], guestErr='', pollTimer=null, lastSeen=0;
-function srv(){return (db.settings.api||'').replace(/\/+$/,'')}
+// Свой сервер (16.12.2026): workers.dev в Китае заблокирован, переехали на plov.sledopyt.uz (sled-02, Ташкент).
+// Адрес по умолчанию — он; ключ всё равно вводится на устройстве («⚙️ Данные»), в коде его нет.
+const SRV_DEFAULT='https://plov.sledopyt.uz';
+function srv(){let a=(db.settings.api||'').trim();if(!a||/workers\.dev/.test(a))a=SRV_DEFAULT;return a.replace(/\/+$/,'')}
 function srvKey(){return db.settings.apiKey||''}
 function srvOn(){return !!(srv()&&srvKey())}
 function api(path,opts){
@@ -383,6 +386,7 @@ function pollGuest(){
   guestOrders=r.orders||[];
   if(fresh){beep();lastSeen=Math.max.apply(null,guestOrders.map(o=>o.ts))}
   paintGuest();
+  autoPushMenu();
  }).catch(()=>{guestErr='нет связи с сервером';paintGuest()});
 }
 // короткий сигнал без файла: на телефоне он сработает только после первого касания экрана
@@ -413,7 +417,9 @@ function paintGuest(){
   h+=`<div class="actions"><button class="primary" onclick="takeGuest('${esc(o.id)}')">✓ Принять на ${esc(name)}</button>`+
      `<button class="danger" onclick="dropGuest('${esc(o.id)}')">✕ Отклонить</button></div></div>`;
  });
- box.innerHTML=h;
+ // перерисовываем только при изменениях: иначе раз в 6 с кнопка «Принять» пропадает из-под пальца
+ // (сравниваем с тем, что сами нарисовали: браузер переписывает innerHTML по-своему)
+ if(box.dataset.h!==h||!box.innerHTML){box.innerHTML=h;box.dataset.h=h}
 }
 function guestById(id){return guestOrders.find(o=>o.id===id)}
 function takeGuest(id){
@@ -445,10 +451,20 @@ function dropGuest(id){
  paintGuest();
 }
 // выкладываем меню с остатками для гостей; себестоимость наружу не уходит
+function menuForGuests(){return db.menu.map(m=>({n:m.n,p:+m.p||0,c:m.c||'Прочее',
+  left:stockOf(m)===null?null:freeQty(m.n), desc:m.desc||''}))}
+// Сама, без кнопки (Рашид: гость видит только то, что есть): при каждом опросе
+// сравниваем с отправленным; изменилось или прошло 5 минут — отправляем молча.
+let pushedMenu='',pushedAt=0;
+function autoPushMenu(){
+ if(!srvOn())return;
+ let body=JSON.stringify({items:menuForGuests()});
+ if(body===pushedMenu&&Date.now()-pushedAt<5*60000)return;
+ api('/api/menu',{method:'POST',body}).then(r=>{if(r&&r.ok){pushedMenu=body;pushedAt=Date.now()}}).catch(()=>{});
+}
 function pushMenu(){
  if(!srvOn())return alert('Сначала укажите адрес сервера и ключ.');
- let items=db.menu.map(m=>({n:m.n,p:+m.p||0,c:m.c||'Прочее',
-  left:stockOf(m)===null?null:freeQty(m.n), desc:m.desc||''}));
+ let items=menuForGuests();
  api('/api/menu',{method:'POST',body:JSON.stringify({items:items})}).then(r=>{
   alert(r&&r.ok?('Меню отправлено гостям: '+r.count+' блюд.'):('Не получилось: '+((r&&r.error)||'?')));
  }).catch(()=>alert('Нет связи с сервером.'));
@@ -2402,14 +2418,14 @@ function renderSettings(){
   '<p class="small muted">Пока принтера нет — держите выключенным, стол закроется без окна печати. Чек не пропадёт: «📜 История» → заказ → «🖨 Перепечатать».</p>'+
   '<button class="primary" onclick="saveSettings()">Сохранить</button></div>'+
   '<div class="panel"><h2>Заказы от гостей</h2>'+
-  '<p class="small">Гость сканирует табличку на столе, выбирает блюда и отправляет заказ. Он появится в разделе «🪑 Столы», официант подтверждает. Пока адрес не заполнен, касса ничего не опрашивает и работает полностью офлайн.</p>'+
-  `<label>Адрес сервера</label><input id="sapi" placeholder="https://..." value="${esc(db.settings.api||'')}">`+
+  '<p class="small">Гость сканирует табличку на столе, выбирает блюда и отправляет заказ. Он появится в разделе «🪑 Столы», официант подтверждает. Гость видит остатки: закончившееся заказать нельзя. Пока ключ не введён, касса ничего не опрашивает и работает полностью офлайн, а гость показывает официанту QR-код.</p>'+
+  `<label>Адрес сервера</label><input id="sapi" placeholder="https://..." value="${esc(srv())}">`+
   `<label>Ключ кассы</label><input id="skey" placeholder="выдаётся при настройке сервера" value="${esc(db.settings.apiKey||'')}">`+
   '<p class="small muted">Ключ хранится только на этом устройстве.</p>'+
   '<div class="actions"><button class="primary" onclick="saveSettings()">Сохранить</button>'+
   '<button class="blue" onclick="pushMenu()">📤 Обновить меню для гостей</button>'+
   '<button onclick="checkSrv()">📡 Проверить связь</button></div>'+
-  '<p class="small muted">Меню гостям нужно обновлять после смены цен, блюд и остатков — само оно не выкладывается.</p></div>'+
+  '<p class="small muted">Меню и остатки уходят гостям сами, пока касса на связи. Кнопка — чтобы отправить прямо сейчас.</p></div>'+
   '<div class="panel"><h2 class="muted">Опасная зона</h2>'+
   '<button onclick="archiveOld()">🧹 Освободить место</button>'+
   '<button class="danger" onclick="wipe()">Стереть всю историю заказов</button></div>'+

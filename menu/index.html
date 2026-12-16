@@ -128,7 +128,7 @@ footer b{color:#374151}
 <div id="qr" class="dovl hidden"></div>
 <script src="../lib/qrcode.js"></script>
 <!-- ?v= — меняй при каждой правке i18n.js, иначе телефоны гостей держат старые переводы в кэше -->
-<script src="i18n.js?v=2026-12-13.5"></script>
+<script src="i18n.js?v=2026-12-16.1"></script>
 <script>
 /* Меню для гостей.
  *
@@ -145,7 +145,11 @@ footer b{color:#374151}
  *
  * Тексты, названия блюд и составы — в i18n.js.
  */
-var API = 'https://plov-kassa.ecochelovechik.workers.dev';
+// 16.12.2026: свой сервер на sled-02 (Ташкент) — из Китая открывается без VPN, в отличие от workers.dev
+var API = 'https://plov.sledopyt.uz';
+// для проверки на своём компьютере: ?api=http://127.0.0.1:порт (только с localhost)
+if(/^(127\.0\.0\.1|localhost)$/.test(location.hostname)){ var _a = (location.search.match(/[?&]api=([^&]+)/) || [])[1]; if(_a) API = decodeURIComponent(_a); }
+var KASSA_ON = false;   // касса на связи — заказ уходит через сервер, иначе QR
 
 // Номера столов должны совпадать с настройками кассы («⚙️ Данные»).
 // старые названия из кассы, которые стали русскими: живое меню может прийти со старым
@@ -160,6 +164,8 @@ var MENU = [
  ['Основные', [
   ['Плов', 40, 'plov'],
   ['Казан-кебаб', 45, 'kazan'],
+  ['Манты', 30, 'manti'],
+  ['Котлета с жареным картофелем', 30, 'kotleta'],
   ['Чахохбили', 30, 'chahohbili'],
   ['Курутоб', 30, 'kurutob'],
   ['Курутоб с мясом', 45, 'kurutob-meat']
@@ -426,9 +432,40 @@ function orderPayload(){
  var id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
  return QR_PREFIX + JSON.stringify({t: TNUM, id: id, i: items});
 }
+// Касса на связи — заказ уходит через сервер, официант видит его в кассе.
+// Нет связи или сервер отказал — тот же заказ показываем QR-кодом, как раньше.
+var sending = false;
 function send(){
- if(!cartCount()) return;
+ if(!cartCount() || sending) return;
  closeDish();
+ if(!KASSA_ON || !TNUM) return sendQr();
+ var items = [];
+ dishes.forEach(function(d){ if(cart[d.n]) items.push({n: d.n, q: cart[d.n]}); });
+ sending = true;
+ var b = document.getElementById('send'); if(b) b.disabled = true;
+ fetchTimeout(API + '/api/order', 8000, {method: 'POST', headers: {'Content-Type': 'text/plain'},
+   body: JSON.stringify({t: TNUM, items: items})})
+  .then(function(r){ return r.json(); })
+  .then(function(res){ sending = false; if(res && res.ok) sentCard(); else sendQr(); })
+  .catch(function(){ sending = false; sendQr(); });
+}
+function sentCard(){
+ var rows = '';
+ dishes.forEach(function(d){
+  if(!cart[d.n]) return;
+  rows += '<div class="qrow"><span>' + esc(dishName(d.n)) + '</span><b>× ' + qtyText(cart[d.n]) + '</b></div>';
+ });
+ var box = document.getElementById('qr');
+ box.innerHTML = '<div class="dcard qcard" onclick="event.stopPropagation()"><div class="body">' +
+  '<h3>✅ ' + esc(t('sentTitle')) + '</h3>' +
+  (TABLE ? '<div class="qtbl">' + esc(TABLE) + '</div>' : '') +
+  '<p class="qhint">' + esc(t('sentHint')) + '</p>' + rows +
+  '<div class="qrow qsum"><span>' + esc(t('total')) + '</span><b>' + money(cartSum()) + '</b></div>' +
+  '</div><div class="acts"><button class="add" onclick="qrClose(true)">' + esc(t('ok')) + '</button></div></div>';
+ box.classList.remove('hidden');
+}
+function sendQr(){
+ var b = document.getElementById('send'); if(b) b.disabled = false;
  var qr = qrcode(0, 'M');
  qr.addData(orderPayload(), 'Byte');
  qr.make();
@@ -471,10 +508,14 @@ function fetchTimeout(url, ms, opts){
 
 // Живое меню из кассы. Не вышло — молча остаёмся на вшитой копии:
 // гость всё равно видит блюда и цены, просто не может отправить заказ сам.
+// Остатки старше 3 часов не показываем: касса давно не выходила на связь, им нельзя верить.
+var STALE_MS = 3 * 60 * 60 * 1000;
 function loadLive(){
  if(!TNUM) return;   // без номера стола заказ отправлять некуда
  fetchTimeout(API + '/api/menu', 8000).then(function(r){ return r.json(); }).then(function(res){
+  KASSA_ON = !!(res && res.kassa);
   if(!res || !res.ok || !res.items || !res.items.length) return;
+  var stale = !res.updated || (Date.now() - res.updated > STALE_MS);
   DESC = {};
   res.items.forEach(function(m){
    if(!m.desc) return;
@@ -483,12 +524,18 @@ function loadLive(){
   });
   dishes = res.items.map(function(m){
    return {c: m.c || 'Прочее', n: RENAMED[m.n] || m.n, p: m.p,
-           left: (m.left === null || m.left === undefined) ? null : m.left};
+           left: (stale || m.left === null || m.left === undefined) ? null : m.left};
+  });
+  // корзину сверяем с остатком: закончилось, пока гость выбирал, — убираем лишнее
+  dishes.forEach(function(d){
+   if(cart[d.n] && d.left !== null && cart[d.n] > d.left){ if(d.left > 0) cart[d.n] = d.left; else delete cart[d.n]; }
   });
   render();
   if(openName) openDish(openName);
- }).catch(function(){ /* сервер недоступен — работаем как витрина */ });
+ }).catch(function(){ KASSA_ON = false; /* сервер недоступен — работаем как витрина, заказ QR-кодом */ });
 }
+// остатки меняются по ходу дня — обновляем, пока страница открыта
+setInterval(function(){ if(!document.hidden && document.getElementById('qr').classList.contains('hidden')) loadLive(); }, 30000);
 
 applyLang();
 loadLive();
