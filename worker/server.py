@@ -41,7 +41,10 @@ LIMITS = {
     'table': 99,        # номер стола
     'pendingPerTable': 5,
     'bodyBytes': 16384,
+    'syncBytes': 2 * 1024 * 1024,   # общая база: первая выгрузка истории идёт пачками, но пачка бывает крупной
+    'syncPage': 400,                # записей в одном ответе на «что нового»
 }
+SYNC_KINDS = ('o', 'c', 'w', 's')   # чеки, операции кассы, списания, смены
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS orders (
@@ -59,6 +62,20 @@ CREATE TABLE IF NOT EXISTS push_subs (
   auth     TEXT    NOT NULL,
   ts       INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sync_state (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  data TEXT    NOT NULL,
+  ver  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync_rec (
+  uid  TEXT    PRIMARY KEY,
+  kind TEXT    NOT NULL,
+  data TEXT,
+  u    INTEGER NOT NULL,
+  del  INTEGER NOT NULL DEFAULT 0,
+  seq  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_rec_seq ON sync_rec(seq);
 CREATE TABLE IF NOT EXISTS menu (
   id   INTEGER PRIMARY KEY CHECK (id = 1),
   data TEXT    NOT NULL,
@@ -262,6 +279,103 @@ def push_subscribe(body):
     return {'ok': True, 'phones': n}
 
 
+# ---------- Общая база кассы для нескольких телефонов (этап 2, 17.12.2026) ----------
+# Рашид: «чтобы на двух телефонах было у обоих продавцов общая база из всего, один айфон, другой андроид».
+# Две части:
+#  - «состояние» (меню с остатками, открытые столы, доставка, смена, общие настройки) — один документ с номером
+#    версии. Записать можно, только зная последнюю версию; иначе сервер отдаёт свежий документ, телефон сам сводит
+#    свои правки с чужими (трёхстороннее слияние на телефоне) и присылает заново;
+#  - «записи» (чеки, касса, списания, смены) — по одной, у каждой свой номер uid и время правки u. Побеждает
+#    более поздняя правка. Удаление — пометка del, чтобы второй телефон тоже удалил.
+# Каждая запись при изменении получает новый порядковый seq — телефон спрашивает «что нового после seq N».
+def sync_seq(c):
+    row = c.execute('SELECT COALESCE(MAX(seq), 0) FROM sync_rec').fetchone()
+    return row[0]
+
+
+def sync_get(rs, sv):
+    LAST_POLL[0] = now_ms()   # опрос общей базы — тоже признак, что касса на связи
+    with DB_LOCK:
+        st = DB.execute('SELECT data, ver FROM sync_state WHERE id = 1').fetchone()
+        rows = DB.execute('SELECT uid, kind, data, u, del, seq FROM sync_rec WHERE seq > ? ORDER BY seq LIMIT ?',
+                          (rs, LIMITS['syncPage'] + 1)).fetchall()
+        top = sync_seq(DB)
+    more = len(rows) > LIMITS['syncPage']
+    rows = rows[:LIMITS['syncPage']]
+    ver = st[1] if st else 0
+    out = {'ok': True, 'sv': ver, 'rs': rows[-1][5] if more else top, 'more': more,
+           'state': (json.loads(st[0]) if st and ver != sv else None),
+           'recs': [{'uid': r[0], 'k': r[1], 'd': (json.loads(r[2]) if r[2] else None), 'u': r[3], 'del': r[4]}
+                    for r in rows]}
+    return out
+
+
+def sync_post(body):
+    body = body or {}
+    recs = body.get('recs') or []
+    if not isinstance(recs, list):
+        raise BadRequest('записи — не список')
+    applied = 0
+    with DB_LOCK, DB:
+        seq = sync_seq(DB)
+        for r in recs[:2000]:
+            r = r if isinstance(r, dict) else {}
+            uid = clamp_str(r.get('uid'), 64)
+            kind = clamp_str(r.get('k'), 2)
+            if not uid or kind not in SYNC_KINDS:
+                continue
+            try:
+                u = int(r.get('u') or 0)
+            except (TypeError, ValueError):
+                u = 0
+            dl = 1 if r.get('del') else 0
+            data = None if dl else json.dumps(r.get('d'), ensure_ascii=False)
+            old = DB.execute('SELECT u FROM sync_rec WHERE uid = ?', (uid,)).fetchone()
+            if old and old[0] >= u:
+                continue   # у сервера правка не старше — оставляем её
+            seq += 1
+            DB.execute('INSERT INTO sync_rec (uid, kind, data, u, del, seq) VALUES (?, ?, ?, ?, ?, ?) '
+                       'ON CONFLICT(uid) DO UPDATE SET kind = excluded.kind, data = excluded.data, u = excluded.u, '
+                       'del = excluded.del, seq = excluded.seq', (uid, kind, data, u, dl, seq))
+            applied += 1
+        out = {'ok': True, 'applied': applied}
+        st = DB.execute('SELECT data, ver FROM sync_state WHERE id = 1').fetchone()
+        ver = st[1] if st else 0
+        if body.get('state') is not None:
+            try:
+                base = int(body.get('sv') or 0)
+            except (TypeError, ValueError):
+                base = -1
+            if base != ver:
+                out.update({'conflict': True, 'sv': ver, 'state': json.loads(st[0]) if st else None})
+                return out
+            ver += 1
+            DB.execute('INSERT INTO sync_state (id, data, ver) VALUES (1, ?, ?) '
+                       'ON CONFLICT(id) DO UPDATE SET data = excluded.data, ver = excluded.ver',
+                       (json.dumps(body['state'], ensure_ascii=False), ver))
+        out['sv'] = ver
+    return out
+
+
+def backup_loop(db_path):
+    """Копия базы раз в сутки рядом с ней (kassa-ГГГГММДД.db), хранится 14 последних."""
+    folder = os.path.dirname(os.path.abspath(db_path))
+    while True:
+        try:
+            name = os.path.join(folder, time.strftime('kassa-%Y%m%d.db'))
+            if not os.path.exists(name):
+                with DB_LOCK:
+                    dst = sqlite3.connect(name)
+                    DB.backup(dst)
+                    dst.close()
+                olds = sorted(f for f in os.listdir(folder) if re.fullmatch(r'kassa-\d{8}\.db', f))
+                for f in olds[:-14]:
+                    os.remove(os.path.join(folder, f))
+        except Exception as e:   # noqa: BLE001 — копия не должна ронять сервер
+            print(f'копия базы не сделана: {e}', flush=True)
+        time.sleep(3600)
+
+
 def kassa_online():
     return now_ms() - LAST_POLL[0] < ONLINE_MS
 
@@ -369,7 +483,7 @@ def key_ok(got):
     return bool(KASSA_KEY) and hmac.compare_digest((got or '').encode(), KASSA_KEY.encode())
 
 
-KASSA_ROUTES = ('/api/pending', '/api/ack', '/api/menu', '/api/push/key', '/api/push/sub', '/api/push/test')
+KASSA_ROUTES = ('/api/pending', '/api/ack', '/api/menu', '/api/push/key', '/api/push/sub', '/api/push/test', '/api/sync')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -398,9 +512,9 @@ class Handler(BaseHTTPRequestHandler):
     def path_only(self):
         return self.path.split('?', 1)[0].rstrip('/') or '/'
 
-    def read_json(self):
+    def read_json(self, limit=None):
         n = int(self.headers.get('Content-Length') or 0)
-        if n > LIMITS['bodyBytes']:
+        if n > (limit or LIMITS['bodyBytes']):
             raise BadRequest('слишком большой запрос')
         raw = self.rfile.read(n) if n else b''
         try:
@@ -443,6 +557,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'ok': True, 'key': b64u(pub_raw(VAPID[0]))})
                 if path == '/api/push/sub' and method == 'POST':
                     return self.send(push_subscribe(self.read_json()))
+                if path == '/api/sync' and method == 'GET':
+                    q = urllib.parse.parse_qs(self.path.split('?', 1)[1] if '?' in self.path else '')
+                    def num(k):
+                        try:
+                            return int((q.get(k) or ['0'])[0])
+                        except ValueError:
+                            return 0
+                    return self.send(sync_get(num('rs'), num('sv')))
+                if path == '/api/sync' and method == 'POST':
+                    return self.send(sync_post(self.read_json(LIMITS['syncBytes'])))
                 if path == '/api/push/test' and method == 'POST':
                     ok, n = push_all('🔔 Проверка оповещений', 'Так будут приходить заказы гостей.', 'test')
                     return self.send({'ok': True, 'sent': ok, 'phones': n})
@@ -477,6 +601,7 @@ def main():
     vapid_load(a.vapid or os.path.join(os.path.dirname(os.path.abspath(a.db)), 'vapid.pem'))
     if not PUSH_OK:
         print('нет библиотеки cryptography — оповещения выключены', flush=True)
+    threading.Thread(target=backup_loop, args=(a.db,), daemon=True).start()
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
     print(f'plov-kassa слушает {a.host}:{a.port}', flush=True)

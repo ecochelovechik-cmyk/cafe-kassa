@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-17.5';
+const APP_VERSION='2026-12-18.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -209,6 +209,9 @@ const STOCK_PHOTOS={
 };
 function dishPhoto(m){return (m&&m.img)||(m&&STOCK_PHOTOS[m.n])||''}
 const KEY='pilaf_pos_v1';
+// общая база (этап 2): своё состояние сверки — отдельный ключ, в копию кассы не попадает
+const SYNC_KEY='pilaf_sync_v1';
+let sync=loadSync(),syncBusy=false,syncAgain=false,syncTimer=null,syncPollTimer=null,syncApplying=false,curView=null,viewSig='';
 // старое имя блюда → русское; объявлено до load(), иначе касса падает при запуске
 const RENAMED={'Курутоби гушти':'Курутоб с мясом'};
 // новые позиции меню партиями — см. addNewItems(); тоже выше load()
@@ -299,7 +302,7 @@ function load(){
 }
 function save(){
  if(!storageOk)return;
- try{localStorage.setItem(KEY,JSON.stringify(db));if(typeof checkQuota==='function')checkQuota()}
+ try{localStorage.setItem(KEY,JSON.stringify(db));if(typeof checkQuota==='function')checkQuota();if(!syncApplying)scheduleSync()}
  catch(e){storageOk=false;alert('⚠️ Не удалось сохранить заказ — память браузера переполнена или недоступна.\n\nСрочно сделайте бэкап: «⚙️ Данные» → «Сохранить копию в файл».')}
 }
 function money(n){return Number(n||0).toFixed(2)+' ¥'}
@@ -348,8 +351,330 @@ function show(id){
  setSection(id);
  ({tables:renderTables,quick:quickScreen,voice:voiceScreen,delivery:renderDelivery,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
  padUnderBar();
+ markView(['show',id],id);
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+/* ---------- ОБЩАЯ БАЗА НА НЕСКОЛЬКО ТЕЛЕФОНОВ (этап 2, 17.12.2026) ----------
+   Рашид: «чтобы на двух телефонах было у обоих продавцов общая база из всего, один айфон, другой андроид».
+   На сервере (plov.sledopyt.uz) две части:
+    · «состояние» — меню с остатками, открытые столы, доставка, номер чека, смена, постоянные расходы,
+      число столов и подпись чека. Один документ с номером версии;
+    · «записи» — чеки, операции кассы, списания, закрытые смены. По одной, у каждой номер uid и время правки u.
+   Телефон шлёт свои изменения сразу после сохранения и раз в 3 секунды забирает чужие.
+   Одновременные правки сводятся трёхсторонним слиянием: «как было при последней сверке» + «что сделал я» +
+   «что сделал другой». Количества и остатки складываются (один добавил плов, другой чай — на столе оба;
+   оба продали плов — остаток уменьшился на два). Без связи телефон работает сам и досылает потом.
+   Только у этого телефона: ключ и адрес сервера, оповещения, печать, текущая быстрая продажа, отметки QR. */
+const REC_KINDS={o:'orders',c:'cash',w:'waste',s:'shifts'};
+const SHARED_SETTINGS=['hall','street','footer'];
+const ADD_PATHS=/^(counter|menu\.\*\.st|(open|delivery)\.\*\.items\.\*\.qty)$/;   // складываемые числа
+function loadSync(){try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'null')||{}}catch(e){return {}}}
+function saveSync(){try{localStorage.setItem(SYNC_KEY,JSON.stringify(sync))}catch(e){}}
+function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)}
+// JSON с ключами по алфавиту: одинаковые данные дают одинаковую строку на обоих телефонах
+function canon(x){
+ if(Array.isArray(x))return '['+x.map(canon).join(',')+']';
+ if(x&&typeof x==='object')return '{'+Object.keys(x).sort().filter(k=>x[k]!==undefined).map(k=>JSON.stringify(k)+':'+canon(x[k])).join(',')+'}';
+ return JSON.stringify(x===undefined?null:x);
+}
+function same(a,b){return canon(a)===canon(b)}
+function isObj(x){return !!x&&typeof x==='object'&&!Array.isArray(x)}
+function recBody(r){let c={};Object.keys(r).forEach(k=>{if(k!=='u'&&k!=='uid')c[k]=r[k]});return canon(c)}
+function recHash(r){return hashStr(recBody(r))}
+function syncOn(){return !!(sync.on&&srvOn())}
+// номер записи — по её содержимому: одна и та же запись на двух телефонах (например, из общей копии) не задвоится
+function ensureUids(){
+ Object.values(REC_KINDS).forEach(f=>(db[f]||[]).forEach(r=>{if(!r.uid)r.uid='r'+recHash(r)+hashStr(JSON.stringify(r)).slice(0,3)}));
+}
+function stateOf(d){
+ let st={};SHARED_SETTINGS.forEach(k=>{if(d.settings[k]!==undefined)st[k]=d.settings[k]});
+ return JSON.parse(JSON.stringify({menu:d.menu||[],open:d.open||{},delivery:d.delivery||{},counter:+d.counter||1,
+  shiftStart:d.shiftStart||null,fixed:d.fixed||[],fixedSkip:d.fixedSkip||[],added:d.added||[],settings:st}));
+}
+function applyState(st){
+ st=JSON.parse(JSON.stringify(st||{}));   // копия: рабочие данные не должны делить объекты с «последней сверкой»
+ db.menu=st.menu||[];db.open=st.open||{};db.delivery=st.delivery||{};db.counter=Math.max(1,+st.counter||1);
+ db.shiftStart=st.shiftStart||null;db.fixed=st.fixed||[];db.fixedSkip=st.fixedSkip||[];db.added=st.added||[];
+ Object.assign(db.settings,st.settings||{});
+}
+// после слияния: пустые позиции убрать, остаток не меньше нуля, у стола есть время открытия
+function tidyState(st){
+ st=st||{};
+ (st.menu||[]).forEach(m=>{if(typeof m.st==='number'&&m.st<0)m.st=0});
+ ['open','delivery'].forEach(f=>{
+  let o=st[f]||{};
+  Object.keys(o).forEach(k=>{
+   let t=o[k];
+   if(!isObj(t)){Reflect.deleteProperty(o,k);return}
+   t.items=(Array.isArray(t.items)?t.items:[]).filter(x=>x&&x.name&&(+x.qty||0)>0);
+   if(!t.started)t.started=new Date().toISOString();
+  });
+ });
+ return st;
+}
+function keyOf(path,x){
+ if(!isObj(x))return null;
+ if(path==='menu'||path==='fixed')return x.n!==undefined?'n:'+x.n:null;
+ if(/\.items$/.test(path))return x.name!==undefined?x.name+'|'+x.price+'|'+(x.note||''):null;
+ return null;
+}
+function keyed(path,arr){
+ let m=new Map(),cnt={};
+ (arr||[]).forEach(x=>{let k=keyOf(path,x);if(k===null)return;cnt[k]=(cnt[k]||0)+1;m.set(cnt[k]>1?k+'#'+cnt[k]:k,x)});
+ return m;
+}
+function childPath(path,k,fromArr){
+ if(fromArr)return path+'.*';
+ if(path==='open'||path==='delivery')return path+'.*';
+ return path?path+'.'+k:k;
+}
+function isEmptyObj(x){return isObj(x)&&!Object.keys(x).length}
+// у «остатка» убранного объекта (позиция, стол) вернуть простые поля — название, цену, время открытия; списки не возвращаем
+function fillScalars(m,src){
+ if(isObj(m)&&isObj(src))Object.keys(src).forEach(k=>{if(m[k]===undefined&&(src[k]===null||typeof src[k]!=='object'))m[k]=src[k]});
+ return m;
+}
+/* Трёхстороннее слияние: b — как было при последней сверке, l — этот телефон, r — сервер. */
+function merge3(b,l,r,path){
+ // складываемые числа (порции, остаток, номер чека): у убранной стороны — ноль, у новой позиции база — ноль
+ if(ADD_PATHS.test(path)&&(typeof b==='number'||b===undefined)&&(typeof l==='number'||l===undefined)&&(typeof r==='number'||r===undefined)&&!(l===undefined&&r===undefined)){
+  if(l===undefined&&b===undefined)return r;
+  if(r===undefined&&b===undefined)return l;
+  return (r===undefined?0:r)+((l===undefined?0:l)-(b===undefined?0:b));
+ }
+ if(same(l,b))return r;
+ if(same(r,b))return l;
+ // одинаковое с обеих сторон: у простых значений — оно и есть; объекты и списки разбираем дальше, там могут быть складываемые числа
+ if(same(l,r)&&(l===null||typeof l!=='object'))return l;
+ // одна сторона убрала, другая изменила: остаётся только то, что дописала другая сторона
+ if(l===undefined){
+  if(isObj(r)&&isObj(b)){let m=merge3(b,{},r,path);return isEmptyObj(m)?undefined:fillScalars(m,r)}
+  if(Array.isArray(r)&&Array.isArray(b))return merge3(b,[],r,path);
+  return r;
+ }
+ if(r===undefined){
+  if(isObj(l)&&isObj(b)){let m=merge3(b,l,{},path);return isEmptyObj(m)?undefined:fillScalars(m,l)}
+  if(Array.isArray(l)&&Array.isArray(b))return merge3(b,l,[],path);
+  return l;
+ }
+ if(isObj(l)&&isObj(r)){
+  let bb=isObj(b)?b:{},out={};
+  [...new Set([...Object.keys(r),...Object.keys(l)])].forEach(k=>{
+   let v=merge3(bb[k],l[k],r[k],childPath(path,k,false));
+   if(v!==undefined)out[k]=v;
+  });
+  return out;
+ }
+ if(Array.isArray(l)&&Array.isArray(r)){
+  let ba=Array.isArray(b)?b:[];
+  if([...l,...r].every(x=>typeof x!=='object')){          // список строк: отметки партий, пропуски расходов
+   let bs=new Set(ba.map(String)),ls=new Set(l.map(String)),out=[];
+   r.forEach(x=>{if(ls.has(String(x))||!bs.has(String(x)))out.push(x)});
+   l.forEach(x=>{if(!out.some(y=>String(y)===String(x))&&!bs.has(String(x)))out.push(x)});
+   return out;
+  }
+  if([...l,...r].every(x=>keyOf(path,x)!==null)){          // меню, постоянные расходы, позиции заказа
+   let bm=keyed(path,ba),lm=keyed(path,l),rm=keyed(path,r),out=[];
+   [...new Set([...rm.keys(),...lm.keys()])].forEach(k=>{
+    let bk=bm.get(k);
+    // одну и ту же позицию впервые добавили на обоих телефонах — база «0 порций», порции сложатся
+    if(bk===undefined&&/\.items$/.test(path)&&lm.get(k)&&rm.get(k))bk=Object.assign({},lm.get(k),{qty:0});
+    let v=merge3(bk,lm.get(k),rm.get(k),childPath(path,k,true));
+    if(v!==undefined)out.push(v);
+   });
+   return out;
+  }
+  return l;
+ }
+ return l;   // одно и то же поле изменили оба — побеждает этот телефон
+}
+// подключение без общей «базы сверки»: берём общее, свои открытые столы не теряем
+function joinState(remote){
+ let lo=db.open,ld=db.delivery;
+ applyState(tidyState(JSON.parse(JSON.stringify(remote))));
+ Object.keys(lo||{}).forEach(k=>{if(!db.open[k])db.open[k]=lo[k]});
+ Object.keys(ld||{}).forEach(k=>{if(!db.delivery[k])db.delivery[k]=ld[k]});
+}
+function mergeRemoteState(remote,ver){
+ if(!remote){sync.sv=ver;return}
+ if(!sync.base)joinState(remote);
+ else applyState(tidyState(merge3(sync.base,stateOf(db),remote,'')));
+ sync.base=JSON.parse(JSON.stringify(remote));sync.sv=ver;
+}
+function recTime(r){return new Date(r.time||r.to||0).getTime()||0}
+function applyRecs(list){
+ let idx={};
+ Object.entries(REC_KINDS).forEach(([k,f])=>{idx[k]=new Map();(db[f]||[]).forEach(r=>idx[k].set(r.uid,r))});
+ list.forEach(x=>{
+  let f=REC_KINDS[x.k];if(!f)return;
+  let arr=db[f]=db[f]||[],cur=idx[x.k].get(x.uid);
+  if(x.del){
+   if(cur){let i=arr.indexOf(cur);if(i>=0)arr.splice(i,1)}
+   Reflect.deleteProperty(sync.h,x.uid);return;
+  }
+  let rec=x.d||{};rec.uid=x.uid;rec.u=x.u;
+  let h=recHash(rec);
+  if(cur){
+   let mine=sync.h[x.uid]!==undefined&&recHash(cur)!==sync.h[x.uid];
+   if(mine&&(+cur.u||0)>x.u){sync.h[x.uid]=h;return}   // своя правка новее — уйдёт при отправке
+   arr[arr.indexOf(cur)]=rec;
+  }else{arr.push(rec);idx[x.k].set(x.uid,rec)}   // в конец: номера строк на экране не сдвигаются
+  sync.h[x.uid]=h;
+ });
+}
+// два телефона без связи выдали один номер чека — второй получает следующий свободный
+function fixNums(){
+ let max=0,g={};
+ (db.orders||[]).forEach(o=>{let n=+o.num||0;if(!n)return;if(n>max)max=n;(g[n]=g[n]||[]).push(o)});
+ let fixed=0;
+ Object.values(g).forEach(a=>{if(a.length<2)return;a.sort((x,y)=>(recTime(x)-recTime(y))||(x.uid<y.uid?-1:1));/* номер остаётся у более раннего чека */a.slice(1).forEach(o=>{o.num=++max;fixed++})});
+ if((+db.counter||1)<=max)db.counter=max+1;
+ return fixed;
+}
+function dirtyRecs(){
+ let out=[],now=Date.now();
+ Object.entries(REC_KINDS).forEach(([k,f])=>(db[f]||[]).forEach(r=>{
+  let h=recHash(r);
+  if(sync.h[r.uid]===h)return;
+  if(sync.h[r.uid]!==undefined||!r.u)r.u=now;   // правка своей или новой записи — время правки сейчас
+  out.push({uid:r.uid,k,d:r,u:+r.u,h});
+ }));
+ (sync.tomb||[]).forEach(t=>out.push({uid:t.uid,k:t.k,del:1,u:t.u}));
+ return out;
+}
+// удаление записи — отметка для второго телефона (вызывать ДО удаления из списка)
+function syncDel(k,rec){
+ if(!sync.on||!rec||!rec.uid)return;
+ sync.tomb=sync.tomb||[];sync.tomb.push({uid:rec.uid,k,u:Date.now()});saveSync();
+}
+function saveQuiet(){syncApplying=true;try{save()}finally{syncApplying=false}}
+function scheduleSync(ms){if(!syncOn())return;clearTimeout(syncTimer);syncTimer=setTimeout(syncRun,ms==null?400:ms)}
+async function syncPull(){
+ let changed=false,restarted=false;
+ for(let page=0;page<100;page++){
+  let r=await api('/api/sync?rs='+(sync.rs||0)+'&sv='+(sync.sv||0));
+  if(!r||!r.ok)throw new Error(r&&r.error||'сервер не ответил');
+  if(r.rs<(sync.rs||0)&&!restarted){sync.rs=0;restarted=true;continue}   // база на сервере начата заново
+  if(r.state&&r.sv!==sync.sv){mergeRemoteState(r.state,r.sv);changed=true}
+  if(r.recs&&r.recs.length){applyRecs(r.recs);changed=true}
+  sync.rs=r.rs;
+  if(!r.more)break;
+ }
+ if(changed){fixNums();saveQuiet();saveSync()}
+ return changed;
+}
+async function syncPush(){
+ ensureUids();
+ let recs=dirtyRecs();
+ while(recs.length){
+  let batch=recs.splice(0,300);
+  let r=await api('/api/sync',{method:'POST',body:JSON.stringify({recs:batch.map(x=>x.del?{uid:x.uid,k:x.k,del:1,u:x.u}:{uid:x.uid,k:x.k,d:x.d,u:x.u})})});
+  if(!r||!r.ok)throw new Error(r&&r.error||'сервер не принял');
+  batch.forEach(x=>{if(x.del)sync.tomb=(sync.tomb||[]).filter(t=>t.uid!==x.uid);else sync.h[x.uid]=x.h});
+  saveSync();
+ }
+ saveQuiet();   // время правки u, проставленное при отправке
+ for(let tries=0;tries<5;tries++){
+  let local=stateOf(db);
+  if(sync.base&&same(local,sync.base))return;
+  let r=await api('/api/sync',{method:'POST',body:JSON.stringify({recs:[],sv:sync.sv||0,state:local})});
+  if(!r||!r.ok)throw new Error(r&&r.error||'сервер не принял');
+  if(r.conflict){mergeRemoteState(r.state,r.sv);saveQuiet();saveSync();syncChanged=true;continue}
+  sync.base=local;sync.sv=r.sv;saveSync();return;
+ }
+}
+let syncChanged=false;
+async function syncRun(){
+ if(!syncOn())return;
+ if(syncBusy){syncAgain=true;return}
+ syncBusy=true;syncChanged=false;
+ try{
+  if(await syncPull())syncChanged=true;
+  await syncPush();
+  sync.err='';sync.last=Date.now();
+ }catch(e){sync.err=(e&&e.name==='AbortError')?'нет связи':(String(e&&e.message||e)||'нет связи')}
+ finally{
+  syncBusy=false;saveSync();paintSync();
+  if(syncChanged)liveRefresh();
+  if(syncAgain){syncAgain=false;scheduleSync(50)}
+ }
+}
+function syncStart(){
+ clearInterval(syncPollTimer);syncPollTimer=null;
+ if(!syncOn())return;
+ syncPollTimer=setInterval(()=>{if(document.visibilityState==='visible')syncRun()},3000);
+ syncRun();
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&syncOn())syncRun()});
+addEventListener('online',()=>{if(syncOn())syncRun()});
+// чужие изменения — перерисовать экран, но только если продавец ничего не набирает и экран не менялся
+function viewSigOf(sec){
+ let el=document.getElementById(sec);if(!el)return '';
+ let g=el.querySelector('#guest'),gh=g?g.innerHTML:'';
+ return hashStr(gh?el.innerHTML.replace(gh,''):el.innerHTML);
+}
+function markView(v,sec){curView=v;curView.sec=sec;viewSig=viewSigOf(sec)}
+function liveRefresh(){
+ if(!curView)return;
+ let a=document.activeElement;
+ if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
+ if(typeof padState!=='undefined'&&padState)return;
+ if(typeof scanStream!=='undefined'&&scanStream)return;
+ if(curView[0]==='show'&&['tables','delivery','history','reports','cash'].indexOf(curView[1])<0)return;
+ if(viewSigOf(curView.sec)!==viewSig)return;
+ let y=window.scrollY;
+ if(curView[0]==='show')show(curView[1]);else orderScreen(curView[1],curView[2]);
+ window.scrollTo(0,y);
+}
+function syncSay(t){let e=document.getElementById('syncSt');if(e)e.textContent=t}
+function syncStatusText(){
+ if(!sync.on)return 'Не подключена: этот телефон работает сам по себе.';
+ if(!srvOn())return 'Нужен ключ кассы.';
+ let t=sync.last?new Date(sync.last).toLocaleTimeString('ru-RU'):'ещё не было';
+ return (sync.err?'⚠️ Нет связи с общей базой ('+sync.err+'). Касса работает, изменения уйдут, когда связь появится. ':'✅ Общая база подключена. ')+'Последняя сверка: '+t+'.';
+}
+function paintSync(){syncSay(syncStatusText())}
+// на экране «Столы»: долго нет связи — предупредить
+function syncWarning(){
+ if(!syncOn()||!sync.err)return '';
+ let mins=sync.last?Math.floor((Date.now()-sync.last)/60000):99;
+ if(mins<2)return '';
+ return `<div class="warn">📡 Общая база: нет связи ${mins<99?mins+' мин':''}. Касса работает, второй телефон пока не видит новые изменения.</div>`;
+}
+async function syncConnect(){
+ if(!srvOn())return syncSay('Сначала введите ключ кассы и нажмите «Сохранить».');
+ syncSay('Проверяю общую базу…');
+ let r;
+ try{r=await api('/api/sync?rs=0&sv=-1')}catch(e){return syncSay('Нет связи с сервером. Попробуйте ещё раз.')}
+ if(!r||!r.ok)return syncSay('Сервер не ответил: '+(r&&r.error||''));
+ let has=!!r.state;
+ if(has){
+  if(!confirm('Общая база уже есть — её ведёт другой телефон.\n\nМеню, цены, остатки, открытые столы и смена возьмутся из общей базы. Открытые столы этого телефона, которых там нет, сохранятся.\n\nЧеки, операции кассы и списания этого телефона добавятся в общую историю — ничего не сотрётся.\n\nПодключить?'))return syncSay('');
+ }else if(!confirm('Общей базы ещё нет. Этот телефон станет главным: его меню, столы, смена, чеки и касса уйдут на сервер. Второй телефон потом подключится к ним.\n\nПродолжить?'))return syncSay('');
+ ensureUids();
+ sync={on:1,sv:0,rs:0,base:null,h:{},tomb:[],joined:Date.now()};
+ if(has)mergeRemoteState(r.state,r.sv);
+ saveQuiet();saveSync();
+ syncSay('Отправляю и забираю данные — это может занять минуту…');
+ await syncRun();
+ Object.values(REC_KINDS).forEach(f=>(db[f]||[]).sort((a,b)=>recTime(a)-recTime(b)));   // один раз: общая история по времени
+ saveQuiet();
+ syncStart();
+ paintSync();
+ if(!sync.err)alert('Готово. Общая база подключена.\n\nЧеков в истории: '+db.orders.length+'. Всё, что делается на этом телефоне, сразу видно на другом.');
+}
+function syncDisconnect(){
+ if(!confirm('Отключить этот телефон от общей базы?\n\nДанные на телефоне останутся, но дальше он будет работать сам по себе, а второй телефон перестанет видеть его заказы.'))return;
+ sync.on=0;saveSync();syncStart();renderSettings();
+}
+// экран заказа стола запоминается, чтобы перерисовать его, когда второй телефон что-то изменит
+const _orderScreenRaw=orderScreen;
+orderScreen=function(type,id){
+ let r=_orderScreenRaw(type,id);
+ if(type!=='quick'&&getOrder(type,id))markView(['order',type,id],type==='table'?'tables':'delivery');
+ return r;
+};
 
 /* ---------- ЗАКАЗЫ ОТ ГОСТЕЙ ----------
    Гость отправляет заказ со своей таблички, касса раз в несколько секунд
@@ -378,6 +703,7 @@ function startPolling(){
  pollTimer=setInterval(pollGuest,POLL_MS);
  keepAwake();
  pushRefresh();
+ syncStart();
 }
 // ---- Оповещения на телефон кассы (17.12.2026). Касса — iPhone: оповещения работают, только если касса
 // открыта с экрана «Домой» (iOS 16.4+). Сервер шлёт оповещение о каждом новом заказе гостя.
@@ -601,7 +927,7 @@ function purgeEmptyBills(){
 function renderTables(){
  hideBar();
  purgeEmptyBills();
- let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+backupWarning()+
+ let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+syncWarning()+backupWarning()+
   '<button class="primary scanbtn" onclick="scanOpen()">📷 Заказ гостя по QR</button>';
  if(hall){
   let busy=0;for(let i=1;i<=hall;i++)if(tableBusy(i))busy++;
@@ -1748,7 +2074,7 @@ function addWaste(){
 function delWaste(i){
  let o=db.waste[i];
  if(!o||!confirm('Убрать списание «'+o.name+' × '+o.qty+'»?'))return;
- db.waste.splice(i,1);save();renderCash();
+ syncDel('w',o);db.waste.splice(i,1);save();renderCash();
 }
 let cashTab='ops', cashMonth=null, cashYear=null, sumPeriod='day', sumDay=null;
 // раскрыт ли список проданных блюд под карточкой «Выручка»
@@ -1860,7 +2186,7 @@ function delCashOp(i){
  let o=db.cash[i];
  if(!o||!confirm('Удалить операцию «'+o.cat+'» на '+money(o.sum)+'?'))return;
  if(o.fkey){db.fixedSkip=db.fixedSkip||[];db.fixedSkip.push(o.fkey)}
- db.cash.splice(i,1);save();renderCash();
+ syncDel('c',o);db.cash.splice(i,1);save();renderCash();
 }
 
 /* --- вкладка: итоги за месяц и год --- */
@@ -2538,6 +2864,11 @@ function renderSettings(){
   '<button onclick="beep()">🔊 Послушать звонок</button></div>'+
   '<p class="small muted">Звонок кассы звучит, когда касса открыта, и повторяется каждые 15 секунд, пока заказ не примут. Громкость — кнопками сбоку телефона при открытой кассе.</p>'+
   `<p class="small muted" id="pushSt">${db.settings.push&&typeof Notification!=='undefined'&&Notification.permission==='granted'?'Включены на этом телефоне.':''}</p></div>`+
+  '<div class="panel"><h2>🔄 Общая база на несколько телефонов</h2>'+
+  '<p class="small">Столы, меню с остатками, чеки, касса, списания и смена — общие на всех подключённых телефонах. Что сделал один продавец, второй видит через 2–3 секунды. Без интернета телефон работает сам и досылает изменения, когда связь появится. Нужен ключ кассы (выше).</p>'+
+  (sync.on?'<div class="actions"><button class="blue" onclick="syncRun().then(paintSync)">🔄 Сверить сейчас</button><button onclick="syncDisconnect()">Отключить этот телефон</button></div>'
+   :'<div class="actions"><button class="primary" onclick="syncConnect()">🔄 Подключить общую базу</button></div>')+
+  `<p class="small muted" id="syncSt">${esc(syncStatusText())}</p></div>`+
   '<div class="panel"><h2 class="muted">Опасная зона</h2>'+
   '<button onclick="archiveOld()">🧹 Освободить место</button>'+
   '<button class="danger" onclick="wipe()">Стереть всю историю заказов</button></div>'+
@@ -2660,8 +2991,11 @@ function loadBackupText(text){
  if(!confirm('Заменить текущие данные на копию?\n\nВ копии: '+d.orders.length+' заказов, '+d.menu.length+' позиций меню.\nСейчас в базе: '+db.orders.length+' заказов.\n\nТекущие данные будут перезаписаны.'))return;
  try{localStorage.setItem(KEY,JSON.stringify(d))}
  catch(e){return alert('Не хватило места в памяти браузера для этой копии.')}
- db=load();save();
- alert('Данные загружены: '+db.orders.length+' заказов, '+db.menu.length+' позиций меню.');
+ db=load();
+ // общая база: после загрузки копии сверяемся заново — меню и столы берутся из общей базы, чеки копии добавляются
+ if(sync.on){sync={on:1,sv:0,rs:0,base:null,h:{},tomb:[]};saveSync()}
+ save();
+ alert('Данные загружены: '+db.orders.length+' заказов, '+db.menu.length+' позиций меню.'+(sync.on?'\n\nОбщая база подключена: меню, остатки и открытые столы возьмутся из неё, чеки из копии добавятся в общую историю.':''));
  show('tables');
 }
 // полный отчёт: и человекочитаемая таблица, и резервная копия в одном файле
@@ -2877,7 +3211,7 @@ function wipe(){
 
  if(!confirm('Будет стёрто НАВСЕГДА:\n\n· чеков: '+n+'\n· выручки в них: '+money(sum)+
    '\n· период: '+d(from)+' — '+d(to)+
-   '\n\nМеню, остатки и настройки останутся.\n\nПродолжить?'))return;
+   '\n\nМеню, остатки и настройки останутся.'+(sync.on?'\n\n⚠️ Общая база подключена: история сотрётся на ВСЕХ телефонах.':'')+'\n\nПродолжить?'))return;
 
  // Отчёт должен быть выгружен ПОСЛЕ последнего чека, иначе стирать нечего смысла
  let saved=db.lastBackupAt?new Date(db.lastBackupAt).getTime():0;
@@ -2897,6 +3231,7 @@ function wipe(){
  if(word===null)return;
  if(word.trim().toUpperCase()!=='СТЕРЕТЬ')return alert('Слово не совпало. Ничего не стёрто.');
 
+ db.orders.forEach(o=>syncDel('o',o));   // общая база: стирается и на других телефонах
  db.orders=[];db.counter=1;db.lastBackup=0;save();
  alert('История очищена. Меню, остатки и настройки на месте.');
  show('reports');
