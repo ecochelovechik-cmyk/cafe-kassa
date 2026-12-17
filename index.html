@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-16.1';
+const APP_VERSION='2026-12-17.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -376,14 +376,31 @@ function startPolling(){
  if(!srvOn())return;
  pollGuest();
  pollTimer=setInterval(pollGuest,POLL_MS);
+ keepAwake();
 }
+// 17.12.2026: телефон в фоне или с погасшим экраном не опрашивает сервер — гость видел «касса не на связи».
+// Пока касса открыта и подключена к серверу, экран не гаснет (Wake Lock; телефон кассы стоит на зарядке).
+// Вернулись в кассу — сразу забираем заказы, не ждём 6 секунд.
+let wakeLock=null;
+function keepAwake(){
+ if(!srvOn()||wakeLock||!navigator.wakeLock||document.visibilityState!=='visible')return;
+ navigator.wakeLock.request('screen').then(l=>{wakeLock=l;l.addEventListener('release',()=>{wakeLock=null})}).catch(()=>{});
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible'&&srvOn()){pollGuest();keepAwake()}
+});
 function pollGuest(){
  if(!srvOn())return;
  api('/api/pending').then(r=>{
   if(!r||!r.ok){guestErr=(r&&r.error)||'сервер ответил непонятно';return paintGuest()}
   guestErr='';
-  let fresh=(r.orders||[]).filter(o=>o.ts>lastSeen).length;
-  guestOrders=r.orders||[];
+  // тот же заказ уже приняли по QR-коду гостя (номер общий) — закрываем на сервере, не показываем
+  db.qrSeen=db.qrSeen||[];
+  let dup=(r.orders||[]).filter(o=>db.qrSeen.indexOf(o.id)>=0);
+  dup.forEach(o=>api('/api/ack',{method:'POST',body:JSON.stringify({id:o.id,action:'accept'})}).catch(()=>{}));
+  let list=(r.orders||[]).filter(o=>db.qrSeen.indexOf(o.id)<0);
+  let fresh=list.filter(o=>o.ts>lastSeen).length;
+  guestOrders=list;
   if(fresh){beep();lastSeen=Math.max.apply(null,guestOrders.map(o=>o.ts))}
   paintGuest();
   autoPushMenu();
@@ -438,6 +455,7 @@ function takeGuest(id){
   else cur.items.push({name:m.n,price:+m.p,cost:+m.k||0,qty:roundQty(q),note:x.note||''});
   added++;
  });
+ db.qrSeen=db.qrSeen||[];db.qrSeen.push(id);db.qrSeen=db.qrSeen.slice(-100);   // потом отсканируют QR — касса предупредит
  db.open[t]=cur;save();
  api('/api/ack',{method:'POST',body:JSON.stringify({id:id,action:'accept'})}).catch(()=>{});
  guestOrders=guestOrders.filter(x=>x.id!==id);

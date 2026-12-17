@@ -16,6 +16,7 @@
 Запуск: KASSA_KEY=... python3 server.py [--port 8790] [--db /var/lib/plov-kassa/kassa.db]
 """
 import argparse
+import re
 import hmac
 import json
 import os
@@ -115,9 +116,9 @@ def kassa_online():
 
 
 def post_order(body):
-    # Касса не на связи — заказ здесь пролежал бы час незамеченным. Гость тогда показывает QR.
-    if not kassa_online():
-        raise BadRequest('касса не на связи', 503)
+    # 17.12.2026: принимаем и при спящей кассе — телефон кассы гаснет, браузер в фоне не опрашивает.
+    # Заказ ждёт до часа и всплывёт со звуком, когда кассу откроют. Гостю говорим, на связи ли касса,
+    # и он, если что, показывает официанту QR-код.
     try:
         tbl = int(float((body or {}).get('t') or 0))
     except (TypeError, ValueError):
@@ -132,10 +133,14 @@ def post_order(body):
         c = DB.execute("SELECT COUNT(*) FROM orders WHERE tbl = ? AND status = 'new'", (tbl,)).fetchone()[0]
         if c >= LIMITS['pendingPerTable']:
             raise BadRequest('за этим столом уже несколько заказов ждут официанта', 429)
-        oid = str(uuid.uuid4())
+        # номер от гостя — тот же, что в его QR-коде: касса не примет один заказ дважды
+        qid = str((body or {}).get('id') or '')
+        oid = qid if re.fullmatch(r'[a-z0-9]{6,24}', qid) else str(uuid.uuid4())
+        if DB.execute('SELECT 1 FROM orders WHERE id = ?', (oid,)).fetchone():
+            return {'ok': True, 'id': oid, 'kassa': kassa_online()}   # повторная отправка того же заказа
         DB.execute("INSERT INTO orders (id, tbl, items, status, ts) VALUES (?, ?, ?, 'new', ?)",
                    (oid, tbl, json.dumps(items, ensure_ascii=False), now_ms()))
-    return {'ok': True, 'id': oid}
+    return {'ok': True, 'id': oid, 'kassa': kassa_online()}
 
 
 def get_pending():

@@ -128,7 +128,7 @@ footer b{color:#374151}
 <div id="qr" class="dovl hidden"></div>
 <script src="../lib/qrcode.js"></script>
 <!-- ?v= — меняй при каждой правке i18n.js, иначе телефоны гостей держат старые переводы в кэше -->
-<script src="i18n.js?v=2026-12-16.1"></script>
+<script src="i18n.js?v=2026-12-17.1"></script>
 <script>
 /* Меню для гостей.
  *
@@ -426,10 +426,11 @@ function note(kind, html){
    id нужен, чтобы касса не приняла один и тот же заказ дважды. */
 var QR_PREFIX = 'CPLOV1';
 qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
-function orderPayload(){
+function newOrderId(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function orderPayload(id){
  var items = [];
  dishes.forEach(function(d){ if(cart[d.n]) items.push([d.n, cart[d.n]]); });
- var id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+ id = id || newOrderId();
  return QR_PREFIX + JSON.stringify({t: TNUM, id: id, i: items});
 }
 // Касса на связи — заказ уходит через сервер, официант видит его в кассе.
@@ -438,19 +439,24 @@ var sending = false;
 function send(){
  if(!cartCount() || sending) return;
  closeDish();
- if(!KASSA_ON || !TNUM) return sendQr();
+ if(!TNUM) return sendQr();
  var items = [];
  dishes.forEach(function(d){ if(cart[d.n]) items.push({n: d.n, q: cart[d.n]}); });
  sending = true;
  var b = document.getElementById('send'); if(b) b.disabled = true;
+ var qid = newOrderId();   // один номер и на сервере, и в QR-коде — касса не примет заказ дважды
  fetchTimeout(API + '/api/order', 8000, {method: 'POST', headers: {'Content-Type': 'text/plain'},
-   body: JSON.stringify({t: TNUM, items: items})})
+   body: JSON.stringify({t: TNUM, id: qid, items: items})})
   .then(function(r){ return r.json(); })
-  .then(function(res){ sending = false; if(res && res.ok) sentCard(); else sendQr(); })
+  .then(function(res){ sending = false; if(res && res.ok) sentCard(!!res.kassa, qid); else sendQr(); })
   .catch(function(){ sending = false; sendQr(); });
 }
-function sentCard(){
- var rows = '';
+function sentCard(online, qid){
+ var rows = '', qr = '';
+ if(!online){   // касса спит: заказ на сервере дождётся её, но гостю даём и код — показать официанту
+  var q = qrcode(0, 'M'); q.addData(orderPayload(qid), 'Byte'); q.make();
+  qr = '<div class="qrbox">' + q.createSvgTag({cellSize: 4, margin: 4, scalable: true}) + '</div>';
+ }
  dishes.forEach(function(d){
   if(!cart[d.n]) return;
   rows += '<div class="qrow"><span>' + esc(dishName(d.n)) + '</span><b>× ' + qtyText(cart[d.n]) + '</b></div>';
@@ -459,7 +465,7 @@ function sentCard(){
  box.innerHTML = '<div class="dcard qcard" onclick="event.stopPropagation()"><div class="body">' +
   '<h3>✅ ' + esc(t('sentTitle')) + '</h3>' +
   (TABLE ? '<div class="qtbl">' + esc(TABLE) + '</div>' : '') +
-  '<p class="qhint">' + esc(t('sentHint')) + '</p>' + rows +
+  '<p class="qhint">' + esc(t(online ? 'sentHint' : 'sentWait')) + '</p>' + qr + rows +
   '<div class="qrow qsum"><span>' + esc(t('total')) + '</span><b>' + money(cartSum()) + '</b></div>' +
   '</div><div class="acts"><button class="add" onclick="qrClose(true)">' + esc(t('ok')) + '</button></div></div>';
  box.classList.remove('hidden');

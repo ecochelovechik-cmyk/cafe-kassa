@@ -32,7 +32,7 @@ var UI = {
     noComp: 'Состав уточните у официанта.',
     showTitle: 'Покажите этот экран официанту', showHint: 'Официант отсканирует код — заказ сразу попадёт в кассу.',
     qrDone: 'Официант принял', qrBack: 'Изменить заказ', total: 'Итого',
-    sentTitle: 'Заказ отправлен', sentHint: 'Официант уже видит его в кассе и скоро подойдёт.', ok: 'Хорошо'
+    sentTitle: 'Заказ отправлен', sentHint: 'Официант уже видит его в кассе и скоро подойдёт.', ok: 'Хорошо', sentWait: 'Официант увидит заказ, как только откроет кассу. Если долго никто не подходит — покажите ему этот код.'
   },
   // Узбекский — латиница (официальная), таджикский — кириллица. Корректор не проверял (13.12.2026).
   uz: {
@@ -46,7 +46,7 @@ var UI = {
     noComp: 'Tarkibini ofitsiantdan soʻrang.',
     showTitle: 'Bu ekranni ofitsiantga koʻrsating', showHint: 'Ofitsiant kodni skanerlaydi va buyurtma darhol kassaga tushadi.',
     qrDone: 'Ofitsiant qabul qildi', qrBack: 'Buyurtmani oʻzgartirish', total: 'Jami',
-    sentTitle: 'Buyurtma yuborildi', sentHint: 'Ofitsiant uni kassada koʻrib turibdi va tez orada keladi.', ok: 'Yaxshi'
+    sentTitle: 'Buyurtma yuborildi', sentHint: 'Ofitsiant uni kassada koʻrib turibdi va tez orada keladi.', ok: 'Yaxshi', sentWait: 'Ofitsiant kassani ochishi bilan buyurtmani koʻradi. Agar uzoq vaqt hech kim kelmasa, unga shu kodni koʻrsating.'
   },
   tg: {
     sub: 'Таомҳои ӯзбекӣ ва тоҷикӣ',
@@ -59,7 +59,7 @@ var UI = {
     noComp: 'Таркибро аз пешхизмат пурсед.',
     showTitle: 'Ин экранро ба пешхизмат нишон диҳед', showHint: 'Пешхизмат рамзро скан мекунад ва фармоиш фавран ба касса мерасад.',
     qrDone: 'Пешхизмат қабул кард', qrBack: 'Тағйир додани фармоиш', total: 'Ҳамагӣ',
-    sentTitle: 'Фармоиш фиристода шуд', sentHint: 'Пешхизмат онро дар касса мебинад ва ба зудӣ меояд.', ok: 'Хуб'
+    sentTitle: 'Фармоиш фиристода шуд', sentHint: 'Пешхизмат онро дар касса мебинад ва ба зудӣ меояд.', ok: 'Хуб', sentWait: 'Пешхизмат фармоишро ҳамин ки кассаро кушояд, мебинад. Агар муддати дароз касе наояд, ба ӯ ҳамин рамзро нишон диҳед.'
   },
   en: {
     sub: 'Uzbek and Tajik cuisine',
@@ -72,7 +72,7 @@ var UI = {
     noComp: 'Please ask the waiter about the ingredients.',
     showTitle: 'Show this screen to the waiter', showHint: 'The waiter will scan the code and your order goes straight to the till.',
     qrDone: 'Waiter has it', qrBack: 'Change order', total: 'Total',
-    sentTitle: 'Order sent', sentHint: 'The waiter can already see it at the till and will be with you shortly.', ok: 'OK'
+    sentTitle: 'Order sent', sentHint: 'The waiter can already see it at the till and will be with you shortly.', ok: 'OK', sentWait: 'The waiter will see your order as soon as they open the till. If nobody comes for a while, show them this code.'
   },
   zh: {
     sub: '乌兹别克与塔吉克风味',
@@ -85,7 +85,7 @@ var UI = {
     noComp: '配料详情请询问服务员。',
     showTitle: '请向服务员出示此页面', showHint: '服务员扫码后，订单会直接进入收银系统。',
     qrDone: '服务员已接单', qrBack: '修改订单', total: '合计',
-    sentTitle: '订单已发送', sentHint: '服务员已在收银台看到您的订单，马上就来。', ok: '好的'
+    sentTitle: '订单已发送', sentHint: '服务员已在收银台看到您的订单，马上就来。', ok: '好的', sentWait: '服务员打开收银系统后就会看到您的订单。如果长时间没人来，请向服务员出示此二维码。'
   },
   es: {
     sub: 'Cocina uzbeka y tayika',
@@ -98,7 +98,7 @@ var UI = {
     noComp: 'Consulte los ingredientes con el camarero.',
     showTitle: 'Muestre esta pantalla al camarero', showHint: 'El camarero escaneará el código y su pedido pasará directo a caja.',
     qrDone: 'El camarero lo tiene', qrBack: 'Cambiar pedido', total: 'Total',
-    sentTitle: 'Pedido enviado', sentHint: 'El camarero ya lo ve en caja y vendrá enseguida.', ok: 'De acuerdo'
+    sentTitle: 'Pedido enviado', sentHint: 'El camarero ya lo ve en caja y vendrá enseguida.', ok: 'De acuerdo', sentWait: 'El camarero verá su pedido en cuanto abra la caja. Si nadie viene en un rato, muéstrele este código.'
   },
   fr: {
     sub: 'Cuisine ouzbèke et tadjike',
@@ -111,7 +111,7 @@ var UI = {
     noComp: 'Demandez les ingrédients au serveur.',
     showTitle: 'Montrez cet écran au serveur', showHint: 'Le serveur scannera le code et votre commande arrivera directement en caisse.',
     qrDone: 'Le serveur l’a prise', qrBack: 'Modifier la commande', total: 'Total',
-    sentTitle: 'Commande envoyée', sentHint: 'Le serveur la voit déjà en caisse et arrive tout de suite.', ok: 'D’accord'
+    sentTitle: 'Commande envoyée', sentHint: 'Le serveur la voit déjà en caisse et arrive tout de suite.', ok: 'D’accord', sentWait: 'Le serveur verra votre commande dès qu’il ouvrira la caisse. Si personne ne vient, montrez-lui ce code.'
   },
   pt: {
     sub: 'Cozinha uzbeque e tajique',
@@ -124,7 +124,7 @@ var UI = {
     noComp: 'Pergunte ao garçom sobre os ingredientes.',
     showTitle: 'Mostre esta tela ao garçom', showHint: 'O garçom vai escanear o código e o pedido vai direto para o caixa.',
     qrDone: 'O garçom recebeu', qrBack: 'Alterar pedido', total: 'Total',
-    sentTitle: 'Pedido enviado', sentHint: 'O garçom já está vendo no caixa e vem em seguida.', ok: 'OK'
+    sentTitle: 'Pedido enviado', sentHint: 'O garçom já está vendo no caixa e vem em seguida.', ok: 'OK', sentWait: 'O garçom verá o pedido assim que abrir o caixa. Se ninguém vier, mostre este código a ele.'
   }
 };
 
