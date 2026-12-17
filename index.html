@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-17.3';
+const APP_VERSION='2026-12-17.4';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -455,6 +455,8 @@ function pollGuest(){
 let audioCtx=null;
 function audioUnlock(){
  try{
+  // iPhone: звук кассы не глушится боковым переключателем «без звука» (Safari 16.4+)
+  if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback';
   let A=window.AudioContext||window.webkitAudioContext;if(!A)return null;
   if(!audioCtx)audioCtx=new A();
   if(audioCtx.state==='suspended')audioCtx.resume();
@@ -462,20 +464,36 @@ function audioUnlock(){
  return audioCtx;
 }
 ['pointerdown','touchend','keydown'].forEach(ev=>addEventListener(ev,audioUnlock,{passive:true}));
-// громкий трёхтонный звонок вместо тихого писка
+// Звонок как у старого телефона, ~4 с (Рашид 17.12: «громче, другой звук, секунды на 4»):
+// два звонка по 1,8 с с паузой 0,4 с. Два тона 1400 и 1800 Гц — в них динамик телефона громче всего,
+// дребезг 20 раз в секунду — как молоточек по чашке. Компрессор поднимает громкость до предела без хрипа.
 function beep(){
  const c=audioUnlock();if(!c)return;
  try{
-  const t0=c.currentTime+0.02;
-  [[880,0],[1175,0.18],[1568,0.36],[880,0.75],[1175,0.93],[1568,1.11]].forEach(([f,d])=>{
-   const o=c.createOscillator(),g=c.createGain();
-   o.type='square';o.frequency.value=f;o.connect(g);g.connect(c.destination);
-   g.gain.setValueAtTime(0.0001,t0+d);g.gain.exponentialRampToValueAtTime(0.5,t0+d+0.02);
-   g.gain.exponentialRampToValueAtTime(0.0001,t0+d+0.16);
-   o.start(t0+d);o.stop(t0+d+0.17);
+  const t0=c.currentTime+0.03;
+  const comp=c.createDynamicsCompressor();
+  comp.threshold.value=-18;comp.knee.value=6;comp.ratio.value=12;comp.attack.value=0.002;comp.release.value=0.1;
+  const master=c.createGain();master.gain.value=1;
+  const out=c.createGain();out.gain.value=1.45;   // компрессор срезает пики — добираем громкость после него
+  master.connect(comp);comp.connect(out);out.connect(c.destination);
+  [[0,1.8],[2.2,1.8]].forEach(([d,len])=>{
+   const env=c.createGain();env.connect(master);
+   env.gain.setValueAtTime(0.0001,t0+d);
+   env.gain.exponentialRampToValueAtTime(1,t0+d+0.02);
+   env.gain.setValueAtTime(1,t0+d+len-0.05);
+   env.gain.exponentialRampToValueAtTime(0.0001,t0+d+len);
+   const am=c.createGain();am.gain.value=0.75;am.connect(env);   // дребезг: громкость качается 0,5..1
+   const lfo=c.createOscillator(),lfoG=c.createGain();
+   lfo.type='square';lfo.frequency.value=20;lfoG.gain.value=0.25;lfo.connect(lfoG);lfoG.connect(am.gain);
+   lfo.start(t0+d);lfo.stop(t0+d+len+0.02);
+   [1400,1800].forEach(f=>{
+    const o=c.createOscillator(),g=c.createGain();
+    o.type='square';o.frequency.value=f;g.gain.value=0.45;o.connect(g);g.connect(am);
+    o.start(t0+d);o.stop(t0+d+len+0.02);
+   });
   });
  }catch(e){}
- if(navigator.vibrate)navigator.vibrate([200,100,200]);
+ if(navigator.vibrate)navigator.vibrate([1800,400,1800]);
 }
 // пока заказ гостя не принят и касса открыта — звонить каждые 15 секунд, до 5 минут
 let ringTimer=null,ringSince=0;
@@ -2519,7 +2537,9 @@ function renderSettings(){
   '<h3>🔔 Оповещения о заказах</h3>'+
   '<p class="small">Новый заказ гостя придёт на этот телефон, как сообщение — даже если касса закрыта или экран погас. На iPhone кассу нужно открывать с экрана «Домой».</p>'+
   '<div class="actions"><button class="primary" onclick="pushEnable()">🔔 Включить оповещения</button>'+
-  '<button onclick="pushTest()">Проверить</button></div>'+
+  '<button onclick="pushTest()">Проверить</button>'+
+  '<button onclick="beep()">🔊 Послушать звонок</button></div>'+
+  '<p class="small muted">Звонок кассы звучит, когда касса открыта, и повторяется каждые 15 секунд, пока заказ не примут. Громкость — кнопками сбоку телефона при открытой кассе.</p>'+
   `<p class="small muted" id="pushSt">${db.settings.push&&typeof Notification!=='undefined'&&Notification.permission==='granted'?'Включены на этом телефоне.':''}</p></div>`+
   '<div class="panel"><h2 class="muted">Опасная зона</h2>'+
   '<button onclick="archiveOld()">🧹 Освободить место</button>'+
