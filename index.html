@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-17.4';
+const APP_VERSION='2026-12-17.5';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -464,36 +464,33 @@ function audioUnlock(){
  return audioCtx;
 }
 ['pointerdown','touchend','keydown'].forEach(ev=>addEventListener(ev,audioUnlock,{passive:true}));
-// Звонок как у старого телефона, ~4 с (Рашид 17.12: «громче, другой звук, секунды на 4»):
-// два звонка по 1,8 с с паузой 0,4 с. Два тона 1400 и 1800 Гц — в них динамик телефона громче всего,
-// дребезг 20 раз в секунду — как молоточек по чашке. Компрессор поднимает громкость до предела без хрипа.
+// Дверной звонок «динь-дон» два раза, ~4 с (Рашид 17.12: «как на айфоне — дверной звонок, два звонка»).
+// Свой синтез, не мелодия Apple: звук колокольчика — основной тон и обертоны, затухающие ~1,5 с.
+// Ноты ми и до второй октавы (большая терция вниз) — классическое «динь-дон». Компрессор — громкость до предела.
 function beep(){
  const c=audioUnlock();if(!c)return;
  try{
   const t0=c.currentTime+0.03;
   const comp=c.createDynamicsCompressor();
-  comp.threshold.value=-18;comp.knee.value=6;comp.ratio.value=12;comp.attack.value=0.002;comp.release.value=0.1;
-  const master=c.createGain();master.gain.value=1;
-  const out=c.createGain();out.gain.value=1.45;   // компрессор срезает пики — добираем громкость после него
-  master.connect(comp);comp.connect(out);out.connect(c.destination);
-  [[0,1.8],[2.2,1.8]].forEach(([d,len])=>{
-   const env=c.createGain();env.connect(master);
-   env.gain.setValueAtTime(0.0001,t0+d);
-   env.gain.exponentialRampToValueAtTime(1,t0+d+0.02);
-   env.gain.setValueAtTime(1,t0+d+len-0.05);
-   env.gain.exponentialRampToValueAtTime(0.0001,t0+d+len);
-   const am=c.createGain();am.gain.value=0.75;am.connect(env);   // дребезг: громкость качается 0,5..1
-   const lfo=c.createOscillator(),lfoG=c.createGain();
-   lfo.type='square';lfo.frequency.value=20;lfoG.gain.value=0.25;lfo.connect(lfoG);lfoG.connect(am.gain);
-   lfo.start(t0+d);lfo.stop(t0+d+len+0.02);
-   [1400,1800].forEach(f=>{
+  comp.threshold.value=-20;comp.knee.value=6;comp.ratio.value=10;comp.attack.value=0.002;comp.release.value=0.25;
+  const out=c.createGain();out.gain.value=1.6;
+  comp.connect(out);out.connect(c.destination);
+  const bell=(f,at,len)=>{
+   // обертоны колокольчика: [множитель частоты, громкость, во сколько раз быстрее гаснет]
+   [[1,1,1],[2,0.5,1.6],[3,0.28,2.2],[4.2,0.16,3],[5.4,0.08,4]].forEach(([m,a,fast])=>{
     const o=c.createOscillator(),g=c.createGain();
-    o.type='square';o.frequency.value=f;g.gain.value=0.45;o.connect(g);g.connect(am);
-    o.start(t0+d);o.stop(t0+d+len+0.02);
+    o.type='sine';o.frequency.value=f*m;o.connect(g);g.connect(comp);
+    g.gain.setValueAtTime(0.0001,t0+at);
+    g.gain.exponentialRampToValueAtTime(a*0.9,t0+at+0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001,t0+at+len/fast);
+    o.start(t0+at);o.stop(t0+at+len+0.05);
    });
-  });
+  };
+  // динь-дон, пауза, динь-дон
+  bell(659.3,0,1.3);bell(523.3,0.55,1.6);
+  bell(659.3,2.1,1.3);bell(523.3,2.65,1.6);
  }catch(e){}
- if(navigator.vibrate)navigator.vibrate([1800,400,1800]);
+ if(navigator.vibrate)navigator.vibrate([300,250,300,1000,300,250,300]);
 }
 // пока заказ гостя не принят и касса открыта — звонить каждые 15 секунд, до 5 минут
 let ringTimer=null,ringSince=0;
