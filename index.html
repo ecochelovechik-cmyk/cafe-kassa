@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-17.2';
+const APP_VERSION='2026-12-17.3';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -444,18 +444,48 @@ function pollGuest(){
   let fresh=list.filter(o=>o.ts>lastSeen).length;
   guestOrders=list;
   if(fresh){beep();lastSeen=Math.max.apply(null,guestOrders.map(o=>o.ts))}
+  ringWhilePending();
   paintGuest();
   autoPushMenu();
  }).catch(()=>{guestErr='нет связи с сервером';paintGuest()});
 }
 // короткий сигнал без файла: на телефоне он сработает только после первого касания экрана
-function beep(){
+// Звук заказа (17.12.2026, Рашид: «нужен звук»). iPhone пускает звук только после касания экрана,
+// поэтому один звуковой канал открываем на первом касании и дальше играем через него.
+let audioCtx=null;
+function audioUnlock(){
  try{
-  let A=window.AudioContext||window.webkitAudioContext;if(!A)return;
-  let c=new A(),o=c.createOscillator(),g=c.createGain();
-  o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;
-  o.start();setTimeout(()=>{o.stop();c.close()},260);
+  let A=window.AudioContext||window.webkitAudioContext;if(!A)return null;
+  if(!audioCtx)audioCtx=new A();
+  if(audioCtx.state==='suspended')audioCtx.resume();
  }catch(e){}
+ return audioCtx;
+}
+['pointerdown','touchend','keydown'].forEach(ev=>addEventListener(ev,audioUnlock,{passive:true}));
+// громкий трёхтонный звонок вместо тихого писка
+function beep(){
+ const c=audioUnlock();if(!c)return;
+ try{
+  const t0=c.currentTime+0.02;
+  [[880,0],[1175,0.18],[1568,0.36],[880,0.75],[1175,0.93],[1568,1.11]].forEach(([f,d])=>{
+   const o=c.createOscillator(),g=c.createGain();
+   o.type='square';o.frequency.value=f;o.connect(g);g.connect(c.destination);
+   g.gain.setValueAtTime(0.0001,t0+d);g.gain.exponentialRampToValueAtTime(0.5,t0+d+0.02);
+   g.gain.exponentialRampToValueAtTime(0.0001,t0+d+0.16);
+   o.start(t0+d);o.stop(t0+d+0.17);
+  });
+ }catch(e){}
+ if(navigator.vibrate)navigator.vibrate([200,100,200]);
+}
+// пока заказ гостя не принят и касса открыта — звонить каждые 15 секунд, до 5 минут
+let ringTimer=null,ringSince=0;
+function ringWhilePending(){
+ if(guestOrders.length&&document.visibilityState==='visible'){
+  if(!ringTimer){ringSince=Date.now();ringTimer=setInterval(()=>{
+   if(!guestOrders.length||Date.now()-ringSince>5*60*1000){clearInterval(ringTimer);ringTimer=null;return}
+   if(document.visibilityState==='visible')beep();
+  },15000)}
+ }else if(ringTimer&&!guestOrders.length){clearInterval(ringTimer);ringTimer=null}
 }
 // плашка рисуется поверх раздела «Столы», чтобы официант увидел её там, где работает
 function paintGuest(){

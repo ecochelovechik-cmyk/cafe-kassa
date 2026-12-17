@@ -447,9 +447,15 @@ function send(){
  sending = true;
  var b = document.getElementById('send'); if(b) b.disabled = true;
  var qid = newOrderId();   // один номер и на сервере, и в QR-коде — касса не примет заказ дважды
- fetchTimeout(API + '/api/order', 8000, {method: 'POST', headers: {'Content-Type': 'text/plain'},
-   body: JSON.stringify({t: TNUM, id: qid, items: items})})
-  .then(function(r){ return r.json(); })
+ var body = JSON.stringify({t: TNUM, id: qid, items: items});
+ // 17.12.2026: у гостей бывает свой VPN или медленный мобильный интернет — ждём дольше и пробуем второй раз
+ // (тот же номер заказа: сервер не задвоит). QR-код — только если сервер так и не ответил.
+ function attempt(ms){
+  return fetchTimeout(API + '/api/order', ms, {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: body})
+   .then(function(r){ return r.json(); });
+ }
+ attempt(12000)
+  .catch(function(){ return new Promise(function(ok){ setTimeout(ok, 1500); }).then(function(){ return attempt(20000); }); })
   .then(function(res){ sending = false; if(res && res.ok) sentCard(!!res.kassa, qid); else sendQr(); })
   .catch(function(){ sending = false; sendQr(); });
 }

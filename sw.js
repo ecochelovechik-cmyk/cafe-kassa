@@ -3,7 +3,7 @@
    ВАЖНО: при каждом обновлении кассы менять номер версии ниже,
    иначе на планшете останется старая копия. */
 
-var CACHE = 'kassa-v41';
+var CACHE = 'kassa-v42';
 
 var FILES = [
   './',
@@ -77,6 +77,7 @@ self.addEventListener('push', function (e) {
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.registration.showNotification(d.title || '🔔 Заказ гостя', {
     body: d.body || '', tag: d.tag || 'guest', renotify: true,
+    silent: false, vibrate: [200, 100, 200, 100, 200],   // звук и вибрация — по настройкам телефона
     icon: './icon-192.png', badge: './icon-192.png'
   }));
 });
