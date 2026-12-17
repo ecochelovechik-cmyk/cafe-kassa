@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-17.1';
+const APP_VERSION='2026-12-17.2';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -377,6 +377,48 @@ function startPolling(){
  pollGuest();
  pollTimer=setInterval(pollGuest,POLL_MS);
  keepAwake();
+ pushRefresh();
+}
+// ---- Оповещения на телефон кассы (17.12.2026). Касса — iPhone: оповещения работают, только если касса
+// открыта с экрана «Домой» (iOS 16.4+). Сервер шлёт оповещение о каждом новом заказе гостя.
+function b64uBytes(s){s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+function pushSay(t){const e=document.getElementById('pushSt');if(e)e.textContent=t}
+function pushReady(){return 'serviceWorker' in navigator&&'PushManager' in window&&typeof Notification!=='undefined'}
+async function pushSubscribe(){
+ const k=await api('/api/push/key');
+ if(!k.ok)throw new Error(k.error||'сервер не ответил');
+ const reg=await navigator.serviceWorker.ready;
+ let sub=await reg.pushManager.getSubscription();
+ if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uBytes(k.key)});
+ const r=await api('/api/push/sub',{method:'POST',body:JSON.stringify(sub.toJSON())});
+ if(!r.ok)throw new Error(r.error||'сервер не принял');
+ return r;
+}
+async function pushEnable(){
+ if(!srvOn())return pushSay('Сначала введите ключ кассы и нажмите «Сохранить».');
+ if(!pushReady()){
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+  return pushSay(ios&&!navigator.standalone
+   ?'На iPhone оповещения работают, только если касса открыта с экрана «Домой». Safari → кнопка «Поделиться» → «На экран Домой». Откройте кассу с этого значка и нажмите кнопку ещё раз.'
+   :'Этот браузер не умеет оповещения. На iPhone откройте кассу с экрана «Домой».');
+ }
+ let perm=Notification.permission;
+ if(perm!=='granted')perm=await Notification.requestPermission();
+ if(perm!=='granted')return pushSay('Оповещения запрещены. Разрешите: Настройки iPhone → Уведомления → Касса → Допуск уведомлений.');
+ pushSay('Подключаю…');
+ try{const r=await pushSubscribe();db.settings.push=1;save();pushSay('✅ Оповещения включены. Нажмите «Проверить» — придёт пробное.')}
+ catch(e){pushSay('Не получилось: '+(e.message||e))}
+}
+async function pushTest(){
+ pushSay('Отправляю…');
+ try{const r=await api('/api/push/test',{method:'POST',body:'{}'});
+  pushSay(r.ok?(r.phones?`Отправлено на телефонов: ${r.sent} из ${r.phones}. Не пришло за минуту — включите заново.`:'Ни один телефон не подписан. Нажмите «Включить оповещения».'):'Ошибка: '+r.error)}
+ catch(e){pushSay('Нет связи с сервером.')}
+}
+// подписка могла пропасть на сервере — тихо отправляем её снова при каждом запуске кассы
+function pushRefresh(){
+ if(!db.settings.push||!srvOn()||!pushReady()||Notification.permission!=='granted')return;
+ pushSubscribe().catch(()=>{});
 }
 // 17.12.2026: телефон в фоне или с погасшим экраном не опрашивает сервер — гость видел «касса не на связи».
 // Пока касса открыта и подключена к серверу, экран не гаснет (Wake Lock; телефон кассы стоит на зарядке).
@@ -2443,7 +2485,12 @@ function renderSettings(){
   '<div class="actions"><button class="primary" onclick="saveSettings()">Сохранить</button>'+
   '<button class="blue" onclick="pushMenu()">📤 Обновить меню для гостей</button>'+
   '<button onclick="checkSrv()">📡 Проверить связь</button></div>'+
-  '<p class="small muted">Меню и остатки уходят гостям сами, пока касса на связи. Кнопка — чтобы отправить прямо сейчас.</p></div>'+
+  '<p class="small muted">Меню и остатки уходят гостям сами, пока касса на связи. Кнопка — чтобы отправить прямо сейчас.</p>'+
+  '<h3>🔔 Оповещения о заказах</h3>'+
+  '<p class="small">Новый заказ гостя придёт на этот телефон, как сообщение — даже если касса закрыта или экран погас. На iPhone кассу нужно открывать с экрана «Домой».</p>'+
+  '<div class="actions"><button class="primary" onclick="pushEnable()">🔔 Включить оповещения</button>'+
+  '<button onclick="pushTest()">Проверить</button></div>'+
+  `<p class="small muted" id="pushSt">${db.settings.push&&typeof Notification!=='undefined'&&Notification.permission==='granted'?'Включены на этом телефоне.':''}</p></div>`+
   '<div class="panel"><h2 class="muted">Опасная зона</h2>'+
   '<button onclick="archiveOld()">🧹 Освободить место</button>'+
   '<button class="danger" onclick="wipe()">Стереть всю историю заказов</button></div>'+

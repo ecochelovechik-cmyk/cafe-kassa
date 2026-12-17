@@ -3,7 +3,7 @@
    ВАЖНО: при каждом обновлении кассы менять номер версии ниже,
    иначе на планшете останется старая копия. */
 
-var CACHE = 'kassa-v40';
+var CACHE = 'kassa-v41';
 
 var FILES = [
   './',
@@ -69,4 +69,23 @@ self.addEventListener('fetch', function (e) {
       });
     })
   );
+});
+
+// Оповещение о заказе гостя (17.12.2026): присылает сервер plov.sledopyt.uz.
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || '🔔 Заказ гостя', {
+    body: d.body || '', tag: d.tag || 'guest', renotify: true,
+    icon: './icon-192.png', badge: './icon-192.png'
+  }));
+});
+
+// нажали на оповещение — открыть кассу (или вывести уже открытую)
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) if ('focus' in list[i]) return list[i].focus();
+    return self.clients.openWindow('./');
+  }));
 });

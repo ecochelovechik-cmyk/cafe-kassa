@@ -16,6 +16,7 @@
 Запуск: KASSA_KEY=... python3 server.py [--port 8790] [--db /var/lib/plov-kassa/kassa.db]
 """
 import argparse
+import base64
 import re
 import hmac
 import json
@@ -23,6 +24,9 @@ import os
 import sqlite3
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -49,6 +53,12 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS idx_orders_new ON orders(status, ts);
 CREATE INDEX IF NOT EXISTS idx_orders_tbl ON orders(tbl, status);
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY,
+  p256dh   TEXT    NOT NULL,
+  auth     TEXT    NOT NULL,
+  ts       INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS menu (
   id   INTEGER PRIMARY KEY CHECK (id = 1),
   data TEXT    NOT NULL,
@@ -111,6 +121,147 @@ def sweep(c):
     c.execute('DELETE FROM orders WHERE ts < ?', (now_ms() - HOUR_MS,))
 
 
+# ---------- Оповещения на телефон кассы (Web Push: RFC 8291 шифрование + RFC 8292 VAPID) ----------
+# 17.12.2026, Рашид: «принимать самостоятельно…, нужно разрешение на телефоне дать, чтобы оповещения приходили».
+# Касса в кафе — iPhone; оповещения идут через web.push.apple.com — из Китая без VPN он открывается (проверено 17.12),
+# а Google (fcm.googleapis.com) — нет. Сервер шлёт оповещение о каждом новом заказе гостя на все подписанные телефоны.
+try:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    PUSH_OK = True
+except ImportError:   # без библиотеки сервер работает как раньше, только без оповещений
+    PUSH_OK = False
+
+VAPID = [None]                       # закрытый ключ сервера для подписи оповещений (файл vapid.pem рядом с базой)
+VAPID_SUB = 'https://plov.sledopyt.uz'
+PUSH_MAX_SUBS = 10
+# только адреса служб оповещений: иначе сервер можно было бы заставить стучаться куда угодно
+PUSH_HOSTS = re.compile(r'^([a-z0-9.-]+\.)?(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$')
+
+
+def b64u(b):
+    return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
+
+
+def unb64u(v):
+    v = str(v)
+    return base64.urlsafe_b64decode(v + '=' * (-len(v) % 4))
+
+
+def pub_raw(key):
+    return key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+
+
+def vapid_load(path):
+    if not PUSH_OK:
+        return
+    if os.path.exists(path):
+        with open(path, 'rb') as f:
+            VAPID[0] = serialization.load_pem_private_key(f.read(), None)
+        return
+    key = ec.generate_private_key(ec.SECP256R1())
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(pem)
+    VAPID[0] = key
+
+
+def _hkdf(salt, ikm, info, n):
+    return HKDF(hashes.SHA256(), n, salt, info).derive(ikm)
+
+
+def push_encrypt(payload, ua_pub_b64, auth_b64, as_key=None, salt=None):
+    """Шифрование содержимого оповещения (aes128gcm, RFC 8291). as_key и salt задаются только в проверке."""
+    ua_pub = unb64u(ua_pub_b64)
+    auth = unb64u(auth_b64)
+    as_key = as_key or ec.generate_private_key(ec.SECP256R1())
+    salt = salt or os.urandom(16)
+    as_pub = pub_raw(as_key)
+    shared = as_key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ua_pub))
+    ikm = _hkdf(auth, shared, b'WebPush: info\x00' + ua_pub + as_pub, 32)
+    cek = _hkdf(salt, ikm, b'Content-Encoding: aes128gcm\x00', 16)
+    nonce = _hkdf(salt, ikm, b'Content-Encoding: nonce\x00', 12)
+    ct = AESGCM(cek).encrypt(nonce, payload + b'\x02', None)
+    return salt + (4096).to_bytes(4, 'big') + bytes([len(as_pub)]) + as_pub + ct
+
+
+def vapid_auth(endpoint):
+    u = urllib.parse.urlsplit(endpoint)
+    head = b64u(json.dumps({'typ': 'JWT', 'alg': 'ES256'}, separators=(',', ':')).encode())
+    claims = b64u(json.dumps({'aud': f'{u.scheme}://{u.netloc}', 'exp': int(time.time()) + 12 * 3600,
+                              'sub': VAPID_SUB}, separators=(',', ':')).encode())
+    r, s_ = decode_dss_signature(VAPID[0].sign(f'{head}.{claims}'.encode(), ec.ECDSA(hashes.SHA256())))
+    sig = b64u(r.to_bytes(32, 'big') + s_.to_bytes(32, 'big'))
+    return f'vapid t={head}.{claims}.{sig}, k={b64u(pub_raw(VAPID[0]))}'
+
+
+def push_one(endpoint, p256dh, auth, payload):
+    try:
+        req = urllib.request.Request(endpoint, data=push_encrypt(payload, p256dh, auth), method='POST', headers={
+            'Authorization': vapid_auth(endpoint), 'Content-Encoding': 'aes128gcm',
+            'Content-Type': 'application/octet-stream', 'TTL': '3600', 'Urgency': 'high'})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception:   # noqa: BLE001 — сеть, ключи подписки: оповещение не должно ронять заказ
+        return 0
+
+
+def push_all(title, body, tag):
+    """Разослать оповещение на все телефоны кассы. Возвращает (сколько дошло до службы, сколько всего)."""
+    if not (PUSH_OK and VAPID[0]):
+        return 0, 0
+    with DB_LOCK:
+        subs = DB.execute('SELECT endpoint, p256dh, auth FROM push_subs').fetchall()
+    payload = json.dumps({'title': title, 'body': body, 'tag': tag}, ensure_ascii=False).encode()
+    ok = 0
+    for ep, k, a in subs:
+        st = push_one(ep, k, a, payload)
+        if 200 <= st < 300:
+            ok += 1
+        elif st in (404, 410):   # телефон отписался или переустановил кассу — подписка мертва
+            with DB_LOCK, DB:
+                DB.execute('DELETE FROM push_subs WHERE endpoint = ?', (ep,))
+        else:
+            print(f'оповещение не ушло: {urllib.parse.urlsplit(ep).netloc} ответ {st}', flush=True)
+    return ok, len(subs)
+
+
+def push_order_async(tbl, items):
+    names = ', '.join(f"{i['n']} ×{i['q']}" for i in items)
+    threading.Thread(target=push_all, args=(f'🔔 Стол {tbl} — заказ гостя', names[:180], f'order-{tbl}'),
+                     daemon=True).start()
+
+
+def push_subscribe(body):
+    if not (PUSH_OK and VAPID[0]):
+        raise BadRequest('на сервере нет оповещений', 501)
+    ep = clamp_str((body or {}).get('endpoint'), 1000)
+    keys = (body or {}).get('keys') or {}
+    k, a = clamp_str(keys.get('p256dh'), 200), clamp_str(keys.get('auth'), 100)
+    u = urllib.parse.urlsplit(ep)
+    if u.scheme != 'https' or not PUSH_HOSTS.match(u.hostname or ''):
+        raise BadRequest('неизвестная служба оповещений')
+    try:
+        if len(unb64u(k)) != 65 or len(unb64u(a)) != 16:
+            raise ValueError
+    except ValueError:
+        raise BadRequest('неверные ключи подписки')
+    with DB_LOCK, DB:
+        DB.execute('INSERT INTO push_subs (endpoint, p256dh, auth, ts) VALUES (?, ?, ?, ?) '
+                   'ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, ts = excluded.ts',
+                   (ep, k, a, now_ms()))
+        DB.execute('DELETE FROM push_subs WHERE endpoint NOT IN '
+                   '(SELECT endpoint FROM push_subs ORDER BY ts DESC LIMIT ?)', (PUSH_MAX_SUBS,))
+        n = DB.execute('SELECT COUNT(*) FROM push_subs').fetchone()[0]
+    return {'ok': True, 'phones': n}
+
+
 def kassa_online():
     return now_ms() - LAST_POLL[0] < ONLINE_MS
 
@@ -140,6 +291,7 @@ def post_order(body):
             return {'ok': True, 'id': oid, 'kassa': kassa_online()}   # повторная отправка того же заказа
         DB.execute("INSERT INTO orders (id, tbl, items, status, ts) VALUES (?, ?, ?, 'new', ?)",
                    (oid, tbl, json.dumps(items, ensure_ascii=False), now_ms()))
+    push_order_async(tbl, items)
     return {'ok': True, 'id': oid, 'kassa': kassa_online()}
 
 
@@ -217,7 +369,7 @@ def key_ok(got):
     return bool(KASSA_KEY) and hmac.compare_digest((got or '').encode(), KASSA_KEY.encode())
 
 
-KASSA_ROUTES = ('/api/pending', '/api/ack', '/api/menu')
+KASSA_ROUTES = ('/api/pending', '/api/ack', '/api/menu', '/api/push/key', '/api/push/sub', '/api/push/test')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -285,6 +437,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(ack(self.read_json()))
                 if path == '/api/menu' and method == 'POST':
                     return self.send(put_menu(self.read_json()))
+                if path == '/api/push/key':
+                    if not (PUSH_OK and VAPID[0]):
+                        return self.bad('на сервере нет оповещений', 501)
+                    return self.send({'ok': True, 'key': b64u(pub_raw(VAPID[0]))})
+                if path == '/api/push/sub' and method == 'POST':
+                    return self.send(push_subscribe(self.read_json()))
+                if path == '/api/push/test' and method == 'POST':
+                    ok, n = push_all('🔔 Проверка оповещений', 'Так будут приходить заказы гостей.', 'test')
+                    return self.send({'ok': True, 'sent': ok, 'phones': n})
             return self.bad('нет такого адреса', 404)
         except BadRequest as e:
             return self.bad(str(e), e.status)
@@ -304,6 +465,7 @@ def main():
     ap.add_argument('--host', default='127.0.0.1')
     ap.add_argument('--port', type=int, default=8790)
     ap.add_argument('--db', default='/var/lib/plov-kassa/kassa.db')
+    ap.add_argument('--vapid', default='', help='ключ подписи оповещений; по умолчанию vapid.pem рядом с базой')
     a = ap.parse_args()
     if not KASSA_KEY:
         raise SystemExit('нет KASSA_KEY в окружении')
@@ -312,6 +474,9 @@ def main():
     DB.execute('PRAGMA journal_mode=WAL')
     DB.executescript(SCHEMA)
     DB.isolation_level = ''   # дальше — транзакции через «with DB»
+    vapid_load(a.vapid or os.path.join(os.path.dirname(os.path.abspath(a.db)), 'vapid.pem'))
+    if not PUSH_OK:
+        print('нет библиотеки cryptography — оповещения выключены', flush=True)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
     print(f'plov-kassa слушает {a.host}:{a.port}', flush=True)
