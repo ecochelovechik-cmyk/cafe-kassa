@@ -117,6 +117,10 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
 .scard .pt{font-weight:700;font-size:16px}
 .scard video{width:100%;max-height:55vh;object-fit:cover;border-radius:14px;background:#111}
 textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:9px;margin:5px 0 10px;font-size:18px;font-family:inherit;resize:vertical}
+.cookbox{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:900;display:flex;align-items:flex-end;justify-content:center}
+.ccard{background:#fff;border-radius:18px 18px 0 0;padding:16px;width:100%;max-width:640px;max-height:88vh;overflow:auto}
+.crow{padding:10px 0;border-bottom:1px solid #eee}
+.crow .actions{margin-top:6px}
 .okmsg{background:#dcfce7;color:#166534;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
 .b-void{background:#fee2e2;color:#991b1b}
 .sect{margin:22px 0 10px;font-size:18px;font-weight:bold;color:#374151;display:flex;align-items:baseline;gap:10px;border-bottom:2px solid #d1d5db;padding-bottom:7px}
@@ -176,7 +180,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-18.2';
+const APP_VERSION='2026-12-19.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -296,7 +300,7 @@ function load(){
   d.counter=(d.orders||[]).length+1;d.lastBackup=0;d.v=2;
  }
  d.settings=d.settings||{hall:6,street:7,footer:''};
- d.orders=d.orders||[];d.open=d.open||{};d.delivery=d.delivery||{};d.menu=d.menu||[];d.shifts=d.shifts||[];d.cash=d.cash||[];d.waste=d.waste||[];if(!d.fixed)d.fixed=DEFAULT_FIXED.map(f=>({n:f.n,s:f.s,pay:f.pay}));d.fixedSkip=d.fixedSkip||[];
+ d.orders=d.orders||[];d.open=d.open||{};d.delivery=d.delivery||{};d.menu=d.menu||[];d.shifts=d.shifts||[];d.cash=d.cash||[];d.waste=d.waste||[];d.daylog=d.daylog||[];if(!d.fixed)d.fixed=DEFAULT_FIXED.map(f=>({n:f.n,s:f.s,pay:f.pay}));d.fixedSkip=d.fixedSkip||[];
  return addNewItems(renameDishes(d));
 }
 function save(){
@@ -365,7 +369,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
    «что сделал другой». Количества и остатки складываются (один добавил плов, другой чай — на столе оба;
    оба продали плов — остаток уменьшился на два). Без связи телефон работает сам и досылает потом.
    Только у этого телефона: ключ и адрес сервера, оповещения, печать, текущая быстрая продажа, отметки QR. */
-const REC_KINDS={o:'orders',c:'cash',w:'waste',s:'shifts'};
+const REC_KINDS={o:'orders',c:'cash',w:'waste',s:'shifts',d:'daylog'};
 const SHARED_SETTINGS=['hall','street','footer'];
 const ADD_PATHS=/^(counter|menu\.\*\.st|(open|delivery)\.\*\.items\.\*\.qty)$/;   // складываемые числа
 function loadSync(){try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'null')||{}}catch(e){return {}}}
@@ -926,7 +930,7 @@ function purgeEmptyBills(){
 function renderTables(){
  hideBar();
  purgeEmptyBills();
- let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+syncWarning()+backupWarning()+
+ let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+syncWarning()+backupWarning()+secondKazanHints()+
   '<button class="primary scanbtn" onclick="scanOpen()">📷 Заказ гостя по QR</button>';
  if(hall){
   let busy=0;for(let i=1;i<=hall;i++)if(tableBusy(i))busy++;
@@ -955,6 +959,7 @@ function renderTables(){
  if(busy)h+=`<div class="panel"><div class="row"><span>Занято столов: <b>${busy}</b></span><span>Открытых заказов на <b class="price">${money(openSum)}</b></span></div></div>`;
  document.getElementById('tables').innerHTML=h;
  paintGuest();
+ setTimeout(maybeAskCook,300);   // утром: «Что сварили сегодня?»
 }
 function since(t){
  if(!t)return'';
@@ -1103,6 +1108,7 @@ function stockApply(items,sign){
   let m=menuByName(x.name);
   if(stockOf(m)===null)return;
   m.st=roundQty(Math.max(0,(+m.st||0)+sign*(+x.qty||0)));
+  if(sign<0)noteOut(m);
  });
 }
 function addItem(type,id,mi){
@@ -1133,7 +1139,8 @@ function quickScreen(){
  setSection('quick');
  let o=quickOrder();
  let h='<div class="panel"><h2>⚡ Быстрая продажа</h2>'+
-  '<p class="small muted">Без стола: нажмите блюда, потом способ оплаты внизу — чек готов.</p>';
+  '<p class="small muted">Без стола: нажмите блюда, потом способ оплаты внизу — чек готов.</p>'+
+  '<div class="actions" style="margin-bottom:10px"><button onclick="platScreen()">🛵 Продано на площадке (Meituan, Ele.me…)</button></div>';
  if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
  h+='<div class="grid">';
  menuInOrder().forEach(({m,i})=>{
@@ -1270,6 +1277,268 @@ function kazanFix(){
  kazanRows().filter(r=>r.diff<0).forEach(r=>{r.m.st=roundQty(r.fact+reservedQty(r.m.n))});
  save();shiftScreen();
 }
+/* ---------- СКОЛЬКО ГОТОВИТЬ (часть 1 плана, одобрен Рашидом 18.12.2026) ----------
+   Рашид: «не понятно сколько и чего готовить… иногда меньше чем приходит людей, иногда остается и выкидывается».
+   Касса ведёт учёт заготовок за день (общий на всех телефонах — записи вида «d» в общей базе):
+     cook — сварили утром, add — пополнили (второй казан), out — во сколько закончилось,
+     left — сколько осталось вечером (thrown — выкинули), plat — продано на площадке (Meituan, Ele.me…).
+   Из истории продаж и учёта считается: «сколько варить сегодня» (утром) и «нужен ли второй казан» (днём).
+   Казаны и время варки — со слов Рашида 18.12: плов и казан-кебаб 20 порций за 2,5–3 ч, мастава 15–20 за 1,5 ч,
+   чахохбили 8–9 за 2 ч, чечевичный суп 15 за 1 ч, оливье 15–18 за 1 ч. Казанов в кафе 3, кафе работает 10–22.
+   check — с какого часа подсказывать про второй казан, last — до какого часа его ещё есть смысл ставить. */
+const KAZAN={
+ 'Плов':{size:20,cook:3,check:15.5,last:18},
+ 'Казан-кебаб':{size:20,cook:3,check:15.5,last:18},
+ 'Мастава':{size:18,cook:1.5,check:17,last:19.5},
+ 'Чахохбили':{size:9,cook:2},
+ 'Чечевичный суп':{size:15,cook:1},
+ 'Оливье':{size:16,cook:1}
+};
+const CLOSE_HOUR=22, OPEN_HOUR=10;
+// dayKey(t) — общая функция кассы ниже (без даты — сегодня)
+function hourOf(t){let d=new Date(t);return d.getHours()+d.getMinutes()/60}
+function hhmm(h){let m=Math.round(h*60);return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function kazanDishes(){return db.menu.filter(m=>KAZAN[m.n])}
+function dayLog(dish,day,ev){return (db.daylog||[]).filter(r=>(!dish||r.dish===dish)&&(!day||r.day===day)&&(!ev||r.ev===ev))}
+function logDay(dish,ev,qty,extra){
+ db.daylog=db.daylog||[];
+ let now=new Date();
+ db.daylog.push(Object.assign({uid:'d'+now.getTime().toString(36)+Math.random().toString(36).slice(2,7),day:dayKey(now),dish,ev,qty:roundQty(+qty||0),time:now.toISOString()},extra||{}));
+}
+function cookedToday(dish,day){day=day||dayKey();return dayLog(dish,day).filter(r=>r.ev==='cook'||r.ev==='add').reduce((s,r)=>s+r.qty,0)}
+// продано за день: чеки (кроме аннулированных) + площадки
+function soldByDay(dish){
+ let m={};
+ (db.orders||[]).forEach(o=>{if(o.void||!o.time)return;let k=dayKey(o.time);
+  (o.items||[]).forEach(x=>{if(x.name===dish)m[k]=(m[k]||0)+(+x.qty||0)})});
+ dayLog(dish,null,'plat').forEach(r=>{m[r.day]=(m[r.day]||0)+r.qty});
+ return m;
+}
+function soldToday(dish){return soldByDay(dish)[dayKey()]||0}
+// доля дневных продаж блюда к часу h — по всей истории (плов: к 15:00 ~21%, к 16:00 ~34%)
+let profCache={};
+function cumFrac(dish,h){
+ let key=dish+'|'+(db.orders||[]).length;
+ if(!profCache[key]){
+  let bins=new Array(24).fill(0),tot=0;
+  (db.orders||[]).forEach(o=>{if(o.void||!o.time)return;let q=(o.items||[]).filter(x=>x.name===dish).reduce((s,x)=>s+(+x.qty||0),0);
+   if(q){bins[new Date(o.time).getHours()]+=q;tot+=q}});
+  if(tot<30){bins=new Array(24).fill(0);for(let i=12;i<CLOSE_HOUR;i++)bins[i]=1;tot=CLOSE_HOUR-12}   // мало данных — ровно с 12 до 22
+  let cum=[0];for(let i=0;i<24;i++)cum.push(cum[i]+bins[i]/tot);
+  profCache={};profCache[key]=cum;
+ }
+ let cum=profCache[key],i=Math.max(0,Math.min(23,Math.floor(h)));
+ return Math.min(1,cum[i]+(cum[i+1]-cum[i])*(h-i));
+}
+// спрос дня: если блюдо кончилось раньше закрытия, продажи занижают спрос — досчитываем на полный день
+function demandOf(dish,day,sold){
+ let out=dayLog(dish,day,'out')[0];
+ if(!out)return sold;
+ let f=cumFrac(dish,hourOf(out.time));
+ if(f>=0.95||f<=0.05)return sold;
+ return Math.min(sold/f,sold*2.5);
+}
+function median(a){if(!a.length)return 0;let s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2}
+function daysAgo(n){let d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return d}
+/* Прогноз на день: медиана того же дня недели за 6 недель (дни «кончилось рано» досчитаны),
+   с поправкой на последние 2 недели (растёт или падает), но не больше ±25%.
+   Плов 40 ¥ при себестоимости 20 ¥: недоварить и выкинуть стоят одинаково — целимся в медиану (newsvendor 0,5). */
+function forecast(dish,date){
+ date=date||new Date();
+ let sold=soldByDay(dish),today=dayKey(date),wd=new Date(date).getDay(),same=[],all14=[],old=[];
+ for(let n=1;n<=56;n++){
+  let d=new Date(date);d.setHours(12,0,0,0);d.setDate(d.getDate()-n);
+  let k=dayKey(d);if(k===today)continue;
+  let s=sold[k];if(s===undefined)continue;           // кафе не работало или блюда не было
+  let dm=demandOf(dish,k,s);
+  if(d.getDay()===wd&&n<=42)same.push(dm);
+  if(n<=14)all14.push(dm);else old.push(dm);
+ }
+ if(same.length<3)same=same.concat(all14);           // мало дней недели — добавляем последние 2 недели
+ if(!same.length)return null;
+ let base=median(same);
+ let trend=1;
+ if(all14.length>=5&&old.length>=10){let a=all14.reduce((s,x)=>s+x,0)/all14.length,b=old.reduce((s,x)=>s+x,0)/old.length;if(b>0)trend=Math.max(0.75,Math.min(1.25,a/b))}
+ let est=base*trend;
+ return {est,base,trend,lo:Math.min(...same),hi:Math.max(...same),n:same.length,logged:dayLog(dish).length>0};
+}
+function kazanWord(k){
+ if(k<=0)return 'не варить';
+ let w=Math.floor(k),half=k-w>=0.5;
+ if(!w)return '½ казана';
+ return w+(half?'½':'')+' '+(w===1&&!half?'казан':'казана');
+}
+function kazanRound(q,size){return Math.max(0,Math.round(q/size*2)/2)}
+const WD=['воскресенье','понедельник','вторник','среду','четверг','пятницу','субботу'];
+// сколько казанов: по полказана, но если блюдо берут (≥2 порций) — не меньше ½ казана; меньше 2 — можно не варить
+function kazanAdvice(est,size){
+ if(est<2)return 'почти не берут — можно не варить';
+ return '≈ '+Math.round(est)+' порц. → '+kazanWord(Math.max(0.5,kazanRound(est,size)));
+}
+function forecastText(dish){
+ let f=forecast(dish),kz=KAZAN[dish];if(!f)return 'истории продаж пока нет';
+ let t=`обычно в ${WD[new Date().getDay()]} ${Math.round(f.base)} (бывало ${Math.round(f.lo)}–${Math.round(f.hi)})`;
+ if(f.trend<0.92)t+=`, последние 2 недели меньше обычного (−${Math.round((1-f.trend)*100)}%)`;
+ if(f.trend>1.08)t+=`, последние 2 недели больше обычного (+${Math.round((f.trend-1)*100)}%)`;
+ return t+`: <b>${kazanAdvice(f.est,kz.size)}</b>`;
+}
+
+/* --- утро: «Что сварили сегодня?» --- */
+function cookAsked(){return localStorage.getItem('pilaf_cook_asked')===dayKey()}
+function maybeAskCook(){
+ let h=new Date().getHours();
+ if(h<6||h>=15||cookAsked()||!kazanDishes().length)return;
+ if(kazanDishes().some(m=>dayLog(m.n,dayKey(),'cook').length))return;   // второй телефон уже отметил
+ if(document.getElementById('cookbox'))return;
+ cookDialog();
+}
+function cookDialog(){
+ let old=document.getElementById('cookbox');if(old)old.remove();
+ let box=document.createElement('div');box.id='cookbox';box.className='cookbox';
+ box.onclick=e=>{if(e.target===box)cookDone()};
+ let h='<div class="ccard"><h2>🍲 Что сварили сегодня?</h2><p class="small">Касса посчитает остаток и в 15:30 подскажет, нужен ли второй казан. Казанов в кафе 3.</p>'+
+  (kazanDishes().some(m=>dayLog(m.n).length)?'':'<p class="small muted">Пока подсказки примерные — по истории продаж. Когда касса неделю-две поучитывает «сварили / осталось / закончилось», станут точнее.</p>');
+ kazanDishes().forEach(m=>{
+  let i=db.menu.indexOf(m),kz=KAZAN[m.n],done=cookedToday(m.n);
+  h+=`<div class="crow"><div><b>${esc(m.n)}</b> <span class="small">казан ${kz.size} порц., варится ${String(kz.cook).replace('.',',')} ч</span><br><span class="small">${forecastText(m.n)}</span>`+
+     (done?`<br><span class="small" style="color:#166534">✓ сварили ${qtyText(done)}</span>`:'')+`</div><div class="actions">`+
+     `<button onclick="cookSet(${i},${kz.size})">1 казан</button><button onclick="cookSet(${i},${kz.size/2})">½</button>`+
+     `<button onclick="cookPad(${i})">своё</button></div></div>`;
+ });
+ h+='<div class="actions" style="margin-top:10px"><button class="primary" onclick="cookDone()">Готово</button></div></div>';
+ box.innerHTML=h;document.body.appendChild(box);
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('cookbox')&&!padState)cookDone()});
+function cookDone(){localStorage.setItem('pilaf_cook_asked',dayKey());let b=document.getElementById('cookbox');if(b)b.remove()}
+function cookSet(i,q){
+ let m=db.menu[i];if(!m)return;q=roundQty(q);
+ let today=dayKey(),first=!dayLog(m.n,today,'cook').length;
+ // вчерашний остаток, если вечером его не отметили: в учёт как «осталось», в остаток не переносим — варят заново
+ if(first&&stockOf(m)!==null&&(+m.st||0)>0){
+  let prev=dayLog(m.n).filter(r=>r.ev==='cook'||r.ev==='add').map(r=>r.day).filter(d=>d<today).sort().pop();
+  if(prev&&!dayLog(m.n,prev,'left').length){db.daylog.push({uid:'d'+Date.now().toString(36)+'p',day:prev,dish:m.n,ev:'left',qty:roundQty(+m.st),thrown:1,time:new Date().toISOString(),auto:1})}
+ }
+ m.st=roundQty((first?0:(+m.st||0))+q);
+ if(first)m.st=roundQty(m.st+reservedQty(m.n));         // уже набранное в открытых заказах — из нового казана
+ logDay(m.n,first?'cook':'add',q);
+ save();
+ if(document.getElementById('cookbox'))cookDialog();
+ toast('«'+m.n+'»: сварили '+qtyText(q)+', можно продать '+qtyText(freeQty(m.n)));
+}
+function cookPad(i){
+ let m=db.menu[i];
+ numPad({title:'Сколько сварили',name:m.n,value:0,unit:'шт',quick:[5,10,15,20,30],decimals:1,maxWhole:3,round:roundQty,
+  hint:'Порций в казане: '+KAZAN[m.n].size,onOk:function(v){if(v>0)cookSet(i,v)}});
+}
+
+/* --- закончилось: отметка времени (один раз за день) --- */
+function noteOut(m){
+ if(!m||stockOf(m)===null||(+m.st||0)>0)return;
+ let today=dayKey();
+ if(dayLog(m.n,today,'out').length)return;
+ if(!KAZAN[m.n]&&!dayLog(m.n,today).length)return;      // для напитков без учёта дня — не пишем
+ logDay(m.n,'out',0);
+}
+
+/* --- вечер: остатки заготовок при закрытии смены --- */
+function cookLeftovers(){
+ let today=dayKey(),rows=[];
+ kazanDishes().forEach(m=>{
+  if(stockOf(m)===null||!dayLog(m.n,today).some(r=>r.ev==='cook'||r.ev==='add'))return;
+  if(dayLog(m.n,today,'left').length)return;
+  let f=kazanFact[m.n]!==undefined?kazanFact[m.n]:freeQty(m.n);
+  rows.push({m,left:roundQty(Math.max(0,f))});
+ });
+ if(!rows.length)return;
+ let left=rows.filter(r=>r.left>0);
+ let thrown=left.length&&confirm('Остатки заготовок: '+left.map(r=>r.m.n+' '+qtyText(r.left)).join(', ')+
+  '.\n\nВыкидываете?\n«ОК» — списать как выброшенное (завтра варите заново).\n«Отмена» — остаётся на завтра.');
+ rows.forEach(r=>{
+  logDay(r.m.n,'left',r.left,thrown&&r.left>0?{thrown:1}:{});
+  if(thrown&&r.left>0){
+   db.waste.push({name:r.m.n,qty:r.left,cost:+r.m.k||0,price:+r.m.p||0,reason:'Остаток дня — выкинули',time:new Date().toISOString()});
+   r.m.st=roundQty(Math.max(0,(+r.m.st||0)-r.left));
+  }
+ });
+}
+
+/* --- площадки: продано через Meituan / Ele.me / JD / Douyin (денег в кассу нет, остаток уменьшается) --- */
+function platScreen(){
+ setSection('quick');
+ let h='<div class="panel"><h2>🛵 Продано на площадке</h2><p class="small muted">Заказы Meituan, Ele.me, JD, Douyin: нажмите блюдо и сколько порций. Деньги в кассу не идут — нужно, чтобы касса знала, сколько всего продано, и правильно советовала, сколько варить.</p><div class="grid">';
+ menuInOrder().forEach(({m,i})=>{
+  let t=dayLog(m.n,dayKey(),'plat').reduce((s,r)=>s+r.qty,0);
+  h+=`<div class="card item ${t?'has':''}" onclick="platAdd(${i})">${t?`<span class="cnt">${qtyText(t)}</span>`:''}<b>${esc(m.n)}</b>`+
+     (stockOf(m)===null?'':`<span class="left">${stockNote(m.n)}</span>`)+`</div>`;
+ });
+ h+='</div><div class="actions" style="margin-top:12px"><button onclick="quickScreen()">← Назад</button></div></div>';
+ let today=dayLog(null,dayKey(),'plat');
+ if(today.length)h+='<div class="panel"><h3>Сегодня на площадках</h3>'+today.map((r,k)=>`<div class="row"><span>${esc(r.dish)} × ${qtyText(r.qty)} <span class="small">${new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><button class="danger" onclick="platDel('${esc(r.uid||'')}')">✕</button></div>`).join('')+'</div>';
+ document.getElementById('quick').innerHTML=h;
+ padUnderBar();
+}
+function platAdd(i){
+ let m=db.menu[i];
+ numPad({title:'🛵 Продано на площадке',name:m.n,value:1,unit:'шт',quick:[1,2,3,4,5],decimals:1,maxWhole:3,round:roundQty,
+  hint:stockOf(m)===null?'Остаток этого блюда не считаем — только для учёта.':'Можно продать: '+qtyText(freeQty(m.n)),
+  onOk:function(v){
+   if(!(v>0))return;
+   logDay(m.n,'plat',v);
+   stockApply([{name:m.n,qty:v}],-1);
+   save();platScreen();toast('Площадка: '+m.n+' × '+qtyText(v));
+  }});
+}
+function platDel(uid){
+ let r=(db.daylog||[]).find(x=>x.uid===uid);
+ if(!r||!confirm('Убрать «'+r.dish+' × '+qtyText(r.qty)+'» с площадки? Остаток вернётся.'))return;
+ syncDel('d',r);
+ db.daylog.splice(db.daylog.indexOf(r),1);
+ stockApply([{name:r.dish,qty:r.qty}],1);
+ save();platScreen();
+}
+
+/* --- днём: нужен ли второй казан (на экране «Столы») --- */
+function secondKazanHints(){
+ let now=new Date(),h=hourOf(now),out='';
+ kazanDishes().forEach(m=>{
+  let kz=KAZAN[m.n];if(!kz.check||h<kz.check||h>kz.last)return;
+  let cooked=cookedToday(m.n);if(!cooked)return;
+  let sold=soldToday(m.n),f=cumFrac(m.n,h);
+  let free=freeQty(m.n);
+  /* Продано + сколько обычно продаёте до закрытия (по утреннему прогнозу). Проверено 19.12 на 4 неделях истории:
+     ошибка плова ~3,6 порции против ~6,8 у «темпа» (продано/доля дня) — днём продаж ещё мало, темп шумит. */
+  let fc=forecast(m.n);
+  let rest=fc?fc.est*(1-f):(f>0.12?sold/f-sold:0);
+  let proj=sold+rest;
+  let need=proj-cooked, ready=hhmm(Math.min(CLOSE_HOUR,h+kz.cook));
+  let txt;
+  if(free<=0)txt=`<b>закончилось</b>. Сегодня спрос ~${Math.round(proj)} — второй казан нужен (${kazanWord(Math.max(0.5,kazanRound(need,kz.size)))}), будет готов к ${ready}.`;
+  else if(need>kz.size*0.25)txt=`продано ${qtyText(sold)} из ${qtyText(cooked)}; до закрытия обычно ещё ~${Math.round(rest)} → сегодня ~${Math.round(proj)}. <b>Второй казан нужен: ${kazanWord(Math.max(0.5,kazanRound(need,kz.size)))}</b>, будет готов к ${ready}.`;
+  else txt=`продано ${qtyText(sold)} из ${qtyText(cooked)}; до закрытия обычно ещё ~${Math.round(rest)} → <b>второй казан не нужен</b>, хватит до вечера.`;
+  out+=`<div class="${need>kz.size*0.25||free<=0?'warn':'okmsg'}">🍲 ${esc(m.n)}: ${txt}</div>`;
+ });
+ return out;
+}
+
+/* --- отчёт «Заготовки по дням» --- */
+function cookReport(){
+ let dishes=kazanDishes().filter(m=>dayLog(m.n).length);
+ if(!dishes.length)return '<div class="panel"><h3>🍲 Заготовки по дням</h3><p class="small">Учёт начнётся с первого утра: касса спросит «Что сварили сегодня?». Вечером при закрытии смены — что осталось.</p></div>';
+ let h='<div class="panel"><h3>🍲 Заготовки по дням</h3><p class="small">Сварили · продали (в т. ч. площадки) · осталось · закончилось в</p>';
+ for(let n=0;n<14;n++){
+  let d=daysAgo(n),k=dayKey(d),rows=[];
+  dishes.forEach(m=>{
+   let c=cookedToday(m.n,k);if(!c)return;
+   let sold=soldByDay(m.n)[k]||0,pl=dayLog(m.n,k,'plat').reduce((s,r)=>s+r.qty,0),
+       left=dayLog(m.n,k,'left')[0],o=dayLog(m.n,k,'out')[0];
+   rows.push(`<div class="row"><span>${esc(m.n)}<br><span class="small">сварили ${qtyText(c)} · продали ${qtyText(sold)}${pl?' (площадки '+qtyText(pl)+')':''}`+
+    `${left?' · осталось '+qtyText(left.qty)+(left.thrown?' — выкинули':''):''}${o?' · <b>закончилось в '+new Date(o.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'</b>':''}</span></span></div>`);
+  });
+  if(rows.length)h+=`<div class="sect">${d.toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'short'})}</div>`+rows.join('');
+ }
+ return h+'</div>';
+}
+
 /* ---------- ЗАКАЗ ГОСТЯ ПО QR ----------
    Гость в меню на своём телефоне нажимает «Заказать» — на экране QR-код.
    Официант нажимает «📷 Заказ гостя» и наводит камеру: блюда встают на стол
@@ -2033,6 +2302,7 @@ function renderReports(){
  let qs=live.filter(o=>o.type==='quick').reduce((a,o)=>a+o.total,0);
  h+=`<div class="row"><span>Доставка</span><b>${money(ds)}</b></div>`+
   (qs?`<div class="row"><span>⚡ Быстрая продажа</span><b>${money(qs)}</b></div>`:'')+'</div>';
+ h+=cookReport();
  if(db.shifts.length){
   h+='<div class="panel"><h3>Закрытые смены</h3>';
   [...db.shifts].reverse().slice(0,10).forEach(r=>{
@@ -2238,7 +2508,7 @@ function viewCashSum(){
   '</div></div>';
  return h+({day:viewSumDay,month:viewSumMonth,year:viewSumYear})[sumPeriod]();
 }
-function dayKey(d){d=new Date(d);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function dayKey(d){d=d===undefined?new Date():new Date(d);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 // что продано за период: раскрывается нажатием на карточку «Выручка»
 function dishList(sales,title){
  let map={};
@@ -2638,6 +2908,7 @@ function closeShift(){
  if(!confirm('Закрыть смену?\n\n'+(ft.length?'Открытые столы закроются как оплаченные наличными: '+ft.map(f=>f.label+' '+money(f.total)).join(', ')+'.\n\n':'')+
   'Выручка '+money(sum+ftSum)+', чеков '+(list.length+ft.length)+'.\nПосле закрытия начнётся новая смена.'))return;
  let auto=autoCloseTables();
+ cookLeftovers();
  if(auto.length){              // итоги считаем заново: в них вошли закрытые столы
   list=shiftOrders();sum=list.reduce((a,o)=>a+o.total,0);cost=list.reduce((a,o)=>a+orderCost(o),0);
   cash=list.filter(o=>o.pay==='Наличные').reduce((a,o)=>a+o.total,0);bal=balances(from);must=bal['Наличные'].bal;
@@ -2812,7 +3083,7 @@ function addStock(i,after){
   hint:'Сейчас можно продать: '+qtyText(now)+'. Введите, сколько добавилось — касса прибавит.',
   onOk:function(v){
    v=roundQty(v);
-   if(v>0){m.st=roundQty((+m.st||0)+v);save()}
+   if(v>0){m.st=roundQty((+m.st||0)+v);if(KAZAN[m.n])logDay(m.n,'add',v);save()}
    (after||renderMenu)();
    if(v>0)toast('«'+m.n+'» +'+qtyText(v)+' → можно продать '+qtyText(freeQty(m.n)));
   }});
