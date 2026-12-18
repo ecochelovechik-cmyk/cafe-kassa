@@ -147,6 +147,7 @@ var DISHNAME = {
   'Казан-кебаб':                  { uz: 'Qozon kabob', tg: 'Қазон-кабоб', en: 'Kazan-kebab', zh: '铁锅羊肉炸土豆（卡赞烤肉）', es: 'Kazán-kebab', fr: 'Kazan-kébab', pt: 'Kazan-kebab' },
   'Курутоб с мясом':              { uz: 'Goʻshtli qurutob', tg: 'Қурутоби гӯштӣ', en: 'Qurutob with meat', zh: '库鲁托布（艾兰酸奶泡千层饼，加牛肉）', es: 'Qurutob con carne', fr: 'Qurutob à la viande', pt: 'Qurutob com carne' },
   'Курутоб':                      { uz: 'Qurutob', tg: 'Қурутоб', en: 'Qurutob', zh: '库鲁托布（艾兰酸奶泡千层饼）', es: 'Qurutob', fr: 'Qurutob', pt: 'Qurutob' },
+  'Манты (1 шт)':                { uz: 'Manti (1 dona)', tg: 'Манту (1 дона)', en: 'Manti (1 pc)', zh: '曼提（中亚蒸包子，1个）', es: 'Manti (1 ud.)', fr: 'Manti (1 pièce)', pt: 'Manti (1 unid.)' },
   'Манты':                        { uz: 'Manti', tg: 'Манту', en: 'Manti', zh: '曼提（中亚蒸包子）', es: 'Manti', fr: 'Manti', pt: 'Manti' },
   'Котлета с жареным картофелем': { uz: 'Tovuq kotleti va qovurilgan kartoshka', tg: 'Котлети мурғ бо картошкаи бирён', en: 'Chicken cutlet with fried potatoes', zh: '鸡肉饼配炸土豆', es: 'Filete ruso de pollo con patatas fritas', fr: 'Steak haché de poulet et pommes de terre frites', pt: 'Hambúrguer de frango com batata frita' },
   'Чахохбили':                    { uz: 'Chaxoxbili', tg: 'Чахохбили', en: 'Chakhokhbili', zh: '番茄炖鸡（恰霍赫比利）', es: 'Chajojbili', fr: 'Tchakhokhbili', pt: 'Chakhokhbili' },

@@ -180,13 +180,14 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-19.2';
+const APP_VERSION='2026-12-19.3';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
  'Плов':'./dishes/plov.jpg',
  'Казан-кебаб':'./dishes/kazan.jpg',
  'Манты':'./dishes/manti.jpg',
+ 'Манты (1 шт)':'./dishes/manti.jpg',
  'Котлета с жареным картофелем':'./dishes/kotleta.jpg',
  'Чахохбили':'./dishes/chahohbili.jpg',
  'Шурпа':'./dishes/shurpa.jpg',
@@ -270,7 +271,22 @@ function renameDishes(d){
  [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{}].forEach(o=>(o.items||[]).forEach(fix));
  (d.orders||[]).forEach(o=>(o.items||[]).forEach(fix));
  (d.waste||[]).forEach(fix);
+ splitManti(d);
  return d;
+}
+/* Двое «Манты» (37 ¥ порция и 7,5 ¥ штука) — гость в приложении их не различал.
+   Рашид 18.12.2026: маленькие — «Манты (1 шт)». Порция осталась «Манты».
+   Различаем по цене: штучные дешевле 15 ¥. В меню — только если «Манты» две, в чеках — по цене строки.
+   Повторный запуск ничего не меняет; изменённые записи уходят в общую базу сами. */
+// имя задано внутри: функция работает при загрузке, раньше, чем объявлены константы ниже
+function splitManti(d){
+ const MANTI1='Манты (1 шт)';
+ let mm=(d.menu||[]).filter(m=>m.n==='Манты');
+ if(mm.length>1&&!d.menu.some(m=>m.n===MANTI1))mm.forEach(m=>{if(+m.p<15)m.n=MANTI1});
+ if(!(d.menu||[]).some(m=>m.n===MANTI1))return;   // в меню не разделили — чеки не трогаем
+ let fix=x=>{if(x&&x.name==='Манты'&&+x.price>0&&+x.price<15)x.name=MANTI1};
+ [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{},...(d.orders||[])].forEach(o=>(o.items||[]).forEach(fix));
+ (d.waste||[]).forEach(fix);
 }
 /* Новые позиции меню доходят и до кассы, где меню уже заведено (оно хранится на телефоне,
    DEFAULT_MENU действует только при первом запуске). Каждая партия добавляется один раз:
