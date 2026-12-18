@@ -111,6 +111,33 @@ footer b{color:#374151}
 .qrow{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #eee;font-size:16px}
 .qrow small{color:#6b7280;font-size:13px}
 .qsum{border-bottom:0;font-size:18px}
+/* оформление доставки / самовывоза и статус заказа */
+.co label{display:block;font-size:13px;font-weight:700;color:#374151;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.3px}
+.co input,.co textarea,.co select{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#111827}
+.co textarea{resize:vertical}
+.co .hint{font-size:13px;color:#6b7280;margin-top:5px;line-height:1.45}
+.co .hint.warn{color:#b45309}
+.seg{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px}
+.seg button{flex:1 1 auto;min-height:46px;border:1px solid #d1d5db;border-radius:11px;background:#fff;font:inherit;font-size:15px;font-weight:600;color:#374151;cursor:pointer;padding:8px 10px}
+.seg.col{flex-direction:column}
+.seg button.on{background:#16a34a;border-color:#16a34a;color:#fff}
+.co .geo{margin-top:8px;border:1px dashed #16a34a;background:#f0fdf4;color:#166534;border-radius:10px;padding:10px;font:inherit;font-size:14px;width:100%;cursor:pointer}
+.sumbox{margin-top:16px;background:#f9fafb;border-radius:12px;padding:4px 12px 10px}
+.muted{color:#6b7280;font-weight:400}
+.when{text-align:center;color:#6b7280;font-size:14px;margin-top:4px}
+.stbig{text-align:center;font-size:21px;font-weight:800;margin:14px 0 8px;color:#1d4ed8}
+.stbig.good{color:#15803d}.stbig.bad{color:#b91c1c}
+.steps{display:flex;gap:5px;margin:0 0 12px}
+.steps span{flex:1;height:7px;border-radius:9px;background:#e5e7eb}
+.steps span.done{background:#16a34a}.steps span.cur{background:#3b82f6}
+.paybox{border:2px solid #16a34a;border-radius:14px;padding:4px 14px 14px;margin:10px 0 14px}
+.paybox h4{text-transform:none;font-size:19px;color:#111827;text-align:center}
+.payqr{display:block;width:100%;max-width:260px;margin:6px auto;border-radius:8px}
+.big{font-size:20px;letter-spacing:1px}
+.mini{border:1px solid #d1d5db;background:#fff;border-radius:9px;padding:7px 11px;font:inherit;font-size:14px;cursor:pointer}
+.co .filebtn{display:block;text-align:center;background:#16a34a;color:#fff;border-radius:12px;padding:14px;margin-top:12px;font-size:16px;text-transform:none;letter-spacing:0;cursor:pointer}
+.filebtn input{display:none}
+.mine{background:#fff;border-radius:14px;padding:10px 14px;margin:6px 0;box-shadow:0 1px 4px #0000000f}
 /* кнопки всегда видны: на маленьком телефоне список блюд прокручивается под ними */
 .qcard .acts{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));background:#fff;padding-bottom:12px;box-shadow:0 -6px 10px -8px #0003}
 </style>
@@ -124,6 +151,7 @@ footer b{color:#374151}
 </header>
 <div class="wrap">
  <div id="note"></div>
+ <div id="mine"></div>
  <nav id="nav"></nav>
  <div id="menu"></div>
  <footer><span id="foot"></span></footer>
@@ -134,7 +162,7 @@ footer b{color:#374151}
 <div id="qr" class="dovl hidden"></div>
 <script src="../lib/qrcode.js"></script>
 <!-- ?v= — меняй при каждой правке i18n.js, иначе телефоны гостей держат старые переводы в кэше -->
-<script src="i18n.js?v=2026-12-18.1"></script>
+<script src="i18n.js?v=2026-12-18.2"></script>
 <script>
 /* Меню для гостей.
  *
@@ -296,6 +324,9 @@ function applyLang(){
  renderLangs();
  render();
  if(openName) openDish(openName);
+ if(typeof drawMine === 'function') drawMine();
+ var qb = document.getElementById('qr');
+ if(!qb.classList.contains('hidden') && qb.querySelector('.co')){ if(ST.id) drawStatus(); else if(CO) drawCheckout(); }
 }
 
 // фото ищем по названию: они лежат рядом со страницей, с сервера не приходят
@@ -431,7 +462,7 @@ function renderBar(){
  var bar = document.getElementById('bar'), n = cartCount();
  if(!canOrder || !n){ bar.className = 'hidden'; return; }
  bar.className = '';
- bar.innerHTML = '<span><span class="s">' + esc(TABLE) + ' · ' + n + ' ' + esc(t('pcs')) + '</span><br>' +
+ bar.innerHTML = '<span><span class="s">' + (TABLE ? esc(TABLE) + ' · ' : '') + n + ' ' + esc(t('pcs')) + '</span><br>' +
   '<span class="m">' + money(cartSum()) + '</span></span>' +
   '<button id="send" onclick="send()">' + esc(t('send')) + '</button>';
 }
@@ -461,7 +492,7 @@ var sending = false;
 function send(){
  if(!cartCount() || sending) return;
  closeDish();
- if(!TNUM) return sendQr();
+ if(!TNUM) return openCheckout();   // без стола — доставка, самовывоз или «я в кафе» (QR)
  var items = [];
  dishes.forEach(function(d){ if(cart[d.n]) items.push({n: d.n, q: cart[d.n]}); });
  sending = true;
@@ -533,6 +564,302 @@ function qrClose(done){
  if(done){ cart = {}; render(); window.scrollTo(0, 0); }
 }
 
+/* ---------- ДОСТАВКА И САМОВЫВОЗ (часть 2, план одобрен Рашидом 18.12.2026) ----------
+   Без номера стола (ссылка, QR на двери, переслали в чате) гость выбирает: доставка, самовывоз или «я в кафе»
+   (тогда — QR-код официанту, как раньше). Заказ уходит на сервер, цены считает сервер по меню кассы.
+   Дальше гость смотрит статус на этой же странице (?o=…): кафе приняло (для доставки — с ценой курьера) →
+   оплата по QR WeChat / Alipay или на таджикскую карту + скриншот → готовится → у курьера / готов → выдан.
+   Реквизиты оплаты не лежат в коде: сервер отдаёт их только для принятого заказа. */
+var OPEN_H = 10, LAST_H = 21.5;        // кафе 10:00–22:00 (Рашид 18.12), последний заказ к 21:30
+var PAYS_OK = {};                       // какие оплаты кафе включило (с сервера)
+var CO = null;                          // форма заказа
+var ME = (function(){ try{ return JSON.parse(localStorage.getItem('plov_me') || '{}'); }catch(e){ return {}; } })();
+function myOrders(){ try{ return JSON.parse(localStorage.getItem('plov_orders') || '[]'); }catch(e){ return []; } }
+function saveMyOrders(a){ try{ localStorage.setItem('plov_orders', JSON.stringify(a.slice(0, 10))); }catch(e){} }
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+function dayStr(off){ var d = new Date(); d.setDate(d.getDate() + off); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function nowH(){ var d = new Date(); return d.getHours() + d.getMinutes() / 60; }
+function hm(h){ return pad2(Math.floor(h)) + ':' + pad2(Math.round((h % 1) * 60)); }
+function slots(off){
+ var a = [], from = OPEN_H + 0.5;
+ if(off === 0) from = Math.max(from, Math.ceil((nowH() + 0.75) * 2) / 2);
+ for(var h = from; h <= LAST_H + 1e-9; h += 0.5) a.push(hm(h));
+ return a;
+}
+function canAsap(){ var h = nowH(); return h >= OPEN_H && h < LAST_H; }
+
+function openCheckout(){
+ closeDish();
+ if(!CO) CO = {mode: '', off: 0, time: '', name: ME.name || '', phone: ME.phone || '', addr: ME.addr || '', geo: null,
+               comment: '', pay: '', err: ''};
+ CO.err = '';
+ drawCheckout();
+}
+function coField(k, v){ CO[k] = v; }
+function coSet(k, v){ CO[k] = v; CO.err = ''; if(k === 'mode' && v === 'here'){ CO.mode = ''; return sendQr(); } drawCheckout(); }
+function payList(){
+ var a = [];
+ if(PAYS_OK.wechat) a.push('wechat');
+ if(PAYS_OK.alipay) a.push('alipay');
+ if(CO.mode === 'del' && PAYS_OK.card) a.push('card');
+ a.push('cash');
+ return a;
+}
+function drawCheckout(){
+ var h = '<div class="dcard qcard co" onclick="event.stopPropagation()"><div class="body">' +
+  '<h3>' + esc(t('modeQ')) + '</h3><div class="seg">' +
+  // доставка — только с предоплатой: пока кафе не ввело реквизиты (QR или карту), её не предлагаем
+  (PAYS_OK.wechat || PAYS_OK.alipay || PAYS_OK.card ? ['del', 'pick', 'here'] : ['pick', 'here']).map(function(m){
+   return '<button class="' + (CO.mode === m ? 'on' : '') + '" onclick="coSet(\'mode\',\'' + m + '\')">' +
+    esc(t(m === 'del' ? 'mDel' : m === 'pick' ? 'mPick' : 'mHere')) + '</button>';
+  }).join('') + '</div>';
+ if(CO.mode){
+  var todaySl = slots(0), asap = canAsap();
+  if(!todaySl.length && !asap) CO.off = 1;
+  var sl = slots(CO.off);
+  if(CO.off === 0 && asap && !CO.time) CO.time = 'asap';
+  if(CO.time !== 'asap' && sl.indexOf(CO.time) < 0) CO.time = (CO.off === 0 && asap) ? 'asap' : (sl[0] || '');
+  if(CO.time === 'asap' && (CO.off || !asap)) CO.time = sl[0] || '';
+  h += '<label>' + esc(t('when')) + '</label>' +
+   (!todaySl.length && !asap ? '<div class="hint">' + esc(t('closedNow')) + '</div>' : '') +
+   '<div class="seg">' +
+   (todaySl.length || asap ? '<button class="' + (CO.off === 0 ? 'on' : '') + '" onclick="coSet(\'off\',0)">' + esc(t('today')) + '</button>' : '') +
+   '<button class="' + (CO.off === 1 ? 'on' : '') + '" onclick="coSet(\'off\',1)">' + esc(t('tomorrow')) + '</button></div>' +
+   '<select onchange="coSet(\'time\',this.value)">' +
+   (CO.off === 0 && asap ? '<option value="asap"' + (CO.time === 'asap' ? ' selected' : '') + '>' + esc(t('asap')) + '</option>' : '') +
+   sl.map(function(s){ return '<option' + (CO.time === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
+   '<label>' + esc(t('name')) + '</label><input autocomplete="name" value="' + esc(CO.name) + '" oninput="coField(\'name\',this.value)">' +
+   '<label>' + esc(t('phone')) + ' *</label><input type="tel" autocomplete="tel" inputmode="tel" value="' + esc(CO.phone) +
+   '" oninput="coField(\'phone\',this.value)"><div class="hint">' + esc(t('phoneHint')) + '</div>';
+  if(CO.mode === 'del'){
+   h += '<label>' + esc(t('addr')) + ' *</label><textarea rows="3" autocomplete="street-address" oninput="coField(\'addr\',this.value)">' +
+    esc(CO.addr) + '</textarea><div class="hint">' + esc(t('addrHint')) + '</div>' +
+    (navigator.geolocation ? '<button class="geo" onclick="coGeo()">' + esc(t(CO.geo ? 'geoOk' : 'geo')) + '</button>' : '');
+  }
+  h += '<label>' + esc(t('comment')) + '</label><input value="' + esc(CO.comment) + '" oninput="coField(\'comment\',this.value)">';
+  var pays = payList();
+  if(pays.indexOf(CO.pay) < 0) CO.pay = pays[0];
+  h += '<label>' + esc(t('pay')) + '</label><div class="seg col">' + pays.map(function(p){
+   var nm = {wechat: 'pWechat', alipay: 'pAlipay', card: 'pCard', cash: 'pCash'}[p];
+   return '<button class="' + (CO.pay === p ? 'on' : '') + '" onclick="coSet(\'pay\',\'' + p + '\')">' + esc(t(nm)) + '</button>';
+  }).join('') + '</div>';
+  if(CO.pay === 'cash' && CO.mode === 'del') h += '<div class="hint warn">' + esc(t('cashDel')) + '</div>';
+  if(CO.pay === 'cash' && CO.mode === 'pick' && cartSum() >= 200) h += '<div class="hint warn">' + esc(t('cashBig')) + '</div>';
+  var rows = '';
+  dishes.forEach(function(d){ if(cart[d.n]) rows += '<div class="qrow"><span>' + esc(dishName(d.n)) + '</span><b>× ' + qtyText(cart[d.n]) + '</b></div>'; });
+  h += '<div class="sumbox">' + rows +
+   '<div class="qrow"><span>' + esc(t('food')) + '</span><b>' + money(cartSum()) + '</b></div>' +
+   (CO.mode === 'del' ? '<div class="qrow"><span>' + esc(t('deliv')) + '</span><b class="muted">' + esc(t('delivLater')) + '</b></div>' +
+     '<div class="hint">' + esc(t('delivNote')) + '</div>' : '') + '</div>';
+ }
+ if(CO.err) h += '<div class="msg warn">' + esc(CO.err) + '</div>';
+ h += '</div><div class="acts"><button onclick="coClose()">' + esc(t('toMenu')) + '</button>' +
+  (CO.mode ? '<button class="add" id="coSend" onclick="coSend()">' + esc(t('place')) + '</button>' : '') + '</div></div>';
+ var box = document.getElementById('qr');
+ box.innerHTML = h;
+ box.dataset.h = '';
+ box.classList.remove('hidden');
+}
+function coClose(){ document.getElementById('qr').classList.add('hidden'); }
+function coGeo(){
+ navigator.geolocation.getCurrentPosition(function(p){
+  CO.geo = {lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0)}; drawCheckout();
+ }, function(){ CO.err = t('geoErr'); drawCheckout(); }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 60000});
+}
+var coBusy = false;
+function coSend(){
+ if(coBusy) return;
+ var miss = [];
+ if(!/\d{6,}/.test(CO.phone.replace(/\D/g, ''))) miss.push(t('phone'));
+ if(CO.mode === 'del' && CO.addr.trim().length < 5) miss.push(t('addr'));
+ if(!CO.time) miss.push(t('when'));
+ if(miss.length){ CO.err = t('fill') + miss.join(', '); return drawCheckout(); }
+ if(CO.pay === 'cash' && CO.mode === 'pick' && cartSum() >= 200){ CO.err = t('cashBig'); return drawCheckout(); }
+ var items = [];
+ dishes.forEach(function(d){ if(cart[d.n]) items.push({n: d.n, q: cart[d.n]}); });
+ if(!items.length) return coClose();
+ ME = {name: CO.name.trim(), phone: CO.phone.trim(), addr: CO.mode === 'del' ? CO.addr.trim() : (ME.addr || '')};
+ try{ localStorage.setItem('plov_me', JSON.stringify(ME)); }catch(e){}
+ var body = JSON.stringify({kind: CO.mode, day: dayStr(CO.off), time: CO.time, items: items, name: ME.name, phone: ME.phone,
+  addr: CO.mode === 'del' ? CO.addr.trim() : '', geo: CO.geo, comment: CO.comment.trim(), pay: CO.pay, lang: LANG});
+ coBusy = true;
+ var b = document.getElementById('coSend'); if(b) b.disabled = true;
+ fetchTimeout(API + '/api/web/order', 20000, {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: body})
+  .then(function(r){ return r.json(); })
+  .then(function(res){
+   coBusy = false;
+   if(!res || !res.ok){
+    var e = res && res.error;
+    CO.err = e === 'cash_del' ? t('cashDel') : e === 'cash_big' ? t('cashBig') : e === 'too_many' ? t('tooMany') : (e || t('netErr'));
+    return drawCheckout();
+   }
+   var mine = myOrders();
+   mine.unshift({id: res.id, num: res.num, ts: Date.now(), kind: CO.mode, items: items.map(function(x){ return [x.n, x.q]; })});
+   saveMyOrders(mine);
+   cart = {}; CO.comment = ''; CO.geo = null; render();
+   openStatus(res.id);
+  })
+  .catch(function(){ coBusy = false; CO.err = t('netErr'); drawCheckout(); });
+}
+
+/* ---------- СТАТУС ЗАКАЗА ---------- */
+var ST = {id: '', o: null, timer: null, busy: false, err: ''};
+var STEPS_DEL = ['new', 'acc', 'paid', 'cook', 'courier', 'done'], STEPS_PICK = ['new', 'acc', 'paid', 'cook', 'ready', 'done'];
+function openStatus(id){
+ ST.id = id; ST.o = null; ST.err = '';
+ try{ history.replaceState(null, '', location.pathname + '?o=' + encodeURIComponent(id)); }catch(e){}
+ loadStatus();
+ clearInterval(ST.timer);
+ ST.timer = setInterval(function(){ if(!document.hidden && ST.id && !ST.busy) loadStatus(); }, 8000);
+}
+function closeStatus(){
+ clearInterval(ST.timer); ST.id = ''; ST.o = null;
+ try{ history.replaceState(null, '', location.pathname); }catch(e){}
+ document.getElementById('qr').classList.add('hidden');
+ drawMine();
+}
+function loadStatus(){
+ var id = ST.id;
+ fetchTimeout(API + '/api/web/status?id=' + encodeURIComponent(id), 15000).then(function(r){ return r.json(); }).then(function(res){
+  if(id !== ST.id) return;
+  if(res && res.ok){ ST.o = res.order; ST.err = ''; } else ST.err = (res && res.error) || t('netErr');
+  drawStatus();
+ }).catch(function(){ if(id !== ST.id) return; ST.err = t('netErr'); drawStatus(); });
+}
+function stText(o){
+ if(o.status === 'acc' && o.pay === 'cash') return t('st_accCash');
+ return t('st_' + o.status);
+}
+function drawStatus(){
+ var o = ST.o, h = '<div class="dcard qcard co" onclick="event.stopPropagation()"><div class="body">';
+ if(!o){
+  h += '<h3>' + esc(t('order')) + '</h3><div class="msg warn">' + esc(ST.err || '…') + '</div>';
+ } else {
+  var steps = (o.kind === 'del' ? STEPS_DEL : STEPS_PICK).filter(function(s){ return !(s === 'paid' && o.pay === 'cash'); });
+  var cur = o.status === 'shot' ? 'acc' : o.status, ci = steps.indexOf(cur);
+  h += '<h3>' + esc(t('order')) + ' №' + o.num + '</h3>' +
+   '<div class="when">' + esc(t(o.kind === 'del' ? 'mDel' : 'mPick')) + ' · ' +
+   esc(o.day === dayStr(0) ? t('today') : o.day === dayStr(1) ? t('tomorrow') : o.day) + ' · ' +
+   esc(o.time === 'asap' ? t('asap') : o.time) + '</div>' +
+   '<div class="stbig' + (o.status === 'cancel' ? ' bad' : o.status === 'done' ? ' good' : '') + '">' + esc(stText(o)) + '</div>';
+  if(o.status !== 'cancel') h += '<div class="steps">' + steps.map(function(s, i){
+   return '<span class="' + (i < ci ? 'done' : i === ci ? 'cur' : '') + '"></span>';
+  }).join('') + '</div>';
+  if(o.msg) h += '<div class="msg ok"><b>' + esc(t('cafeMsg')) + ':</b> ' + esc(o.msg) + '</div>';
+  if((o.status === 'acc' || o.status === 'shot') && o.pay !== 'cash') h += payBlock(o);
+  (o.items || []).forEach(function(x){
+   h += '<div class="qrow"><span>' + esc(dishName(x.n)) + '</span><b>' + qtyText(x.q) + ' × ' + x.p + ' ¥</b></div>';
+  });
+  h += '<div class="qrow"><span>' + esc(t('food')) + '</span><b>' + money(o.food) + '</b></div>';
+  if(o.kind === 'del') h += '<div class="qrow"><span>' + esc(t('deliv')) + '</span><b>' +
+   (o.fee === null || o.fee === undefined ? '<span class="muted">' + esc(t('delivLater')) + '</span>' : money(o.fee)) + '</b></div>';
+  if(o.total !== null && o.total !== undefined) h += '<div class="qrow qsum"><span>' + esc(t('total')) + '</span><b>' + money(o.total) + '</b></div>';
+  if(ST.err) h += '<div class="hint warn">' + esc(ST.err) + '</div>';
+  if(o.status !== 'done' && o.status !== 'cancel') h += '<p class="qhint">' + esc(t('autoUpd')) + '</p>';
+ }
+ h += '</div><div class="acts">' +
+  (o && (o.status === 'new' || o.status === 'acc') ? '<button onclick="stCancel()">' + esc(t('cancel')) + '</button>' : '') +
+  '<button class="add" onclick="closeStatus()">' + esc(t('toMenu')) + '</button></div></div>';
+ var box = document.getElementById('qr');
+ // не перерисовываем без нужды: гость может в этот момент держать палец на QR-коде
+ if(box.dataset.h === h && !box.classList.contains('hidden')) return;
+ box.dataset.h = h;
+ box.innerHTML = h;
+ box.classList.remove('hidden');
+}
+function payBlock(o){
+ var app = o.pay === 'wechat' ? t('pWechat') : t('pAlipay'), h = '<div class="paybox">';
+ if(o.pay === 'card' && o.card){
+  var sm = o.card.somoni;
+  h += '<h4>' + esc(t('payTitle').replace('{sum}', sm ? sm.toFixed(2) + ' TJS' : money(o.total))) + '</h4>' +
+   '<div class="qrow"><span>' + esc(t('cardNum')) + '<br><b class="big">' + esc(o.card.num) + '</b></span>' +
+   '<button class="mini" onclick="copyTxt(\'' + esc(String(o.card.num).replace(/\s/g, '')) + '\',this)">' + esc(t('copy')) + '</button></div>' +
+   (o.card.holder ? '<div class="qrow"><span>' + esc(t('cardHolder')) + '</span><b>' + esc(o.card.holder) + (o.card.bank ? ' · ' + esc(o.card.bank) : '') + '</b></div>' : '') +
+   (sm ? '<div class="qrow"><span>' + esc(t('cardSum')) + '</span><b>' + sm.toFixed(2) + ' TJS</b></div>' : '');
+ } else {
+  h += '<h4>' + esc(t('payTitle').replace('{sum}', money(o.total))) + '</h4>' +
+   (o.payQr ? '<img class="payqr" src="' + o.payQr + '" alt="QR">' : '') +
+   '<div class="hint">' + esc(t('payQrHint').replace('{app}', app)) + '</div>';
+ }
+ h += (o.status === 'shot' ? '<div class="msg ok">' + esc(t('shotSent')) + '</div>' : '') +
+  '<label class="filebtn">' + esc(t(o.status === 'shot' ? 'shotAgain' : 'shotBtn')) +
+  '<input type="file" accept="image/*" onchange="stShot(this)"></label></div>';
+ return h;
+}
+function copyTxt(s, btn){
+ var done = function(){ btn.textContent = t('copied'); };
+ if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(done, function(){ prompt('', s); });
+ else prompt('', s);
+}
+// скриншот ужимаем на телефоне: до 1280 точек по длинной стороне, jpeg — обычно 150–400 КБ
+function shrink(file, cb){
+ var rd = new FileReader();
+ rd.onload = function(){
+  var img = new Image();
+  img.onload = function(){
+   var k = Math.min(1, 1280 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+   var q = 0.82, url = c.toDataURL('image/jpeg', q);
+   while(url.length > 1300000 && q > 0.3){ q -= 0.15; url = c.toDataURL('image/jpeg', q); }
+   cb(url);
+  };
+  img.onerror = function(){ cb(''); };
+  img.src = rd.result;
+ };
+ rd.readAsDataURL(file);
+}
+function stShot(inp){
+ var f = inp.files && inp.files[0];
+ if(!f) return;
+ ST.busy = true;
+ shrink(f, function(url){
+  if(!url){ ST.busy = false; ST.err = t('netErr'); return drawStatus(); }
+  fetchTimeout(API + '/api/web/shot', 60000, {method: 'POST', headers: {'Content-Type': 'text/plain'},
+   body: JSON.stringify({id: ST.id, img: url})}).then(function(r){ return r.json(); }).then(function(res){
+   ST.busy = false;
+   if(res && res.ok){ ST.o = res.order; ST.err = ''; } else ST.err = (res && res.error) || t('netErr');
+   drawStatus();
+  }).catch(function(){ ST.busy = false; ST.err = t('netErr'); drawStatus(); });
+ });
+}
+function stCancel(){
+ if(!confirm(t('cancelQ'))) return;
+ fetchTimeout(API + '/api/web/cancel', 15000, {method: 'POST', headers: {'Content-Type': 'text/plain'},
+  body: JSON.stringify({id: ST.id})}).then(function(r){ return r.json(); }).then(function(res){
+  if(res && res.ok) ST.o = res.order; else ST.err = (res && res.error) || t('netErr');
+  drawStatus();
+ }).catch(function(){ ST.err = t('netErr'); drawStatus(); });
+}
+
+/* ---------- МОИ ЗАКАЗЫ И «ПОВТОРИТЬ» ----------
+   Хранятся только на этом телефоне: по номеру телефона чужие заказы и адреса не открываются. */
+function drawMine(){
+ var box = document.getElementById('mine');
+ if(!box) return;
+ var a = myOrders().filter(function(x){ return Date.now() - x.ts < 30 * 86400000; });
+ if(TNUM || !a.length){ box.innerHTML = ''; return; }
+ box.innerHTML = '<div class="mine"><b>' + esc(t('myOrders')) + '</b>' + a.slice(0, 3).map(function(x){
+  var d = new Date(x.ts);
+  return '<div class="qrow"><span>№' + x.num + ' · ' + pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + ' · ' +
+   esc(t(x.kind === 'del' ? 'mDel' : 'mPick')) + '</span><span>' +
+   '<button class="mini" onclick="openStatus(\'' + esc(x.id) + '\')">' + esc(t('open')) + '</button> ' +
+   '<button class="mini" onclick="repeatOrder(\'' + esc(x.id) + '\')">' + esc(t('repeat')) + '</button></span></div>';
+ }).join('') + '</div>';
+}
+function repeatOrder(id){
+ var x = myOrders().filter(function(o){ return o.id === id; })[0];
+ if(!x) return;
+ cart = {};
+ (x.items || []).forEach(function(it){
+  var d = byName(it[0]);
+  if(!d || isOut(d)) return;
+  cart[it[0]] = Math.min(it[1], d.left === null || d.left === undefined ? it[1] : d.left);
+ });
+ render();
+ if(cartCount()) openCheckout();
+}
+
 function fetchTimeout(url, ms, opts){
  opts = opts || {};
  if(typeof AbortController === 'function'){
@@ -548,9 +875,9 @@ function fetchTimeout(url, ms, opts){
 // Остатки старше 3 часов не показываем: касса давно не выходила на связь, им нельзя верить.
 var STALE_MS = 3 * 60 * 60 * 1000;
 function loadLive(){
- if(!TNUM) return;   // без номера стола заказ отправлять некуда
  fetchTimeout(API + '/api/menu', 8000).then(function(r){ return r.json(); }).then(function(res){
   KASSA_ON = !!(res && res.kassa);
+  PAYS_OK = (res && res.pays) || {};
   if(!res || !res.ok || !res.items || !res.items.length) return;
   var stale = !res.updated || (Date.now() - res.updated > STALE_MS);
   DESC = {};
@@ -576,6 +903,8 @@ setInterval(function(){ if(!document.hidden && document.getElementById('qr').cla
 
 applyLang();
 loadLive();
+drawMine();
+(function(){ var o = (location.search.match(/[?&]o=([\w-]+)/) || [])[1]; if(o) openStatus(o); })();
 </script>
 </body>
 </html>

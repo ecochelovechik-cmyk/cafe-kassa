@@ -180,7 +180,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-19.1';
+const APP_VERSION='2026-12-19.2';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -328,7 +328,7 @@ function tableName(k){
  return billNo(k)===2?base+' · счёт 2':base;
 }
 // имя из закрытого заказа: сохранённое в чеке имеет приоритет — настройки зала могли поменяться
-function orderName(o){return o.type==='table'?(o.label||tableName(o.id)):o.type==='quick'?(o.label||'Быстрая продажа'):'Доставка'}
+function orderName(o){return o.type==='table'?(o.label||tableName(o.id)):o.type==='quick'?(o.label||'Быстрая продажа'):(o.label||'Доставка')}
 function hideBar(){
  document.getElementById('bar').classList.add('hidden');
  document.querySelector('.wrap').style.paddingBottom='';
@@ -776,6 +776,7 @@ function pollGuest(){
   ringWhilePending();
   paintGuest();
   autoPushMenu();
+  pollWeb();
  }).catch(()=>{guestErr='нет связи с сервером';paintGuest()});
 }
 // короткий сигнал без файла: на телефоне он сработает только после первого касания экрана
@@ -823,13 +824,14 @@ function beep(){
 }
 // пока заказ гостя не принят и касса открыта — звонить каждые 15 секунд, до 5 минут
 let ringTimer=null,ringSince=0;
+function pendingCount(){return guestOrders.length+(typeof webNeed==='function'?webNeed().length:0)}
 function ringWhilePending(){
- if(guestOrders.length&&document.visibilityState==='visible'){
+ if(pendingCount()&&document.visibilityState==='visible'){
   if(!ringTimer){ringSince=Date.now();ringTimer=setInterval(()=>{
-   if(!guestOrders.length||Date.now()-ringSince>5*60*1000){clearInterval(ringTimer);ringTimer=null;return}
+   if(!pendingCount()||Date.now()-ringSince>5*60*1000){clearInterval(ringTimer);ringTimer=null;return}
    if(document.visibilityState==='visible')beep();
   },15000)}
- }else if(ringTimer&&!guestOrders.length){clearInterval(ringTimer);ringTimer=null}
+ }else if(ringTimer&&!pendingCount()){clearInterval(ringTimer);ringTimer=null}
 }
 // плашка рисуется поверх раздела «Столы», чтобы официант увидел её там, где работает
 function paintGuest(){
@@ -838,6 +840,11 @@ function paintGuest(){
  if(!srvOn()){box.innerHTML='';return}
  let h='';
  if(guestErr)h+=`<div class="warn">📡 Заказы от гостей: ${esc(guestErr)}. Касса работает как обычно.</div>`;
+ if(typeof webNeed==='function')webNeed().forEach(o=>{
+  h+=`<div class="panel" style="border:2px solid #dc2626"><div class="row"><span><b>🔔 №${o.num} ${o.kind==='del'?'🚚 Доставка':'🏃 Самовывоз'}</b> · ${webWhen(o)}<br>`+
+     `<span class="small">${esc(WEB_ST[o.status]||'')}</span></span><b>${money(webTotal(o))}</b></div>`+
+     `<div class="actions"><button class="primary" onclick="show('delivery')">Открыть в «🚚 Доставка»</button></div></div>`;
+ });
  guestOrders.forEach(o=>{
   let name=tableName(o.t), n=(o.items||[]).reduce((a,x)=>a+(+x.q||0),0);
   h+=`<div class="panel" style="border:2px solid #16a34a">`+
@@ -903,6 +910,272 @@ function pushMenu(){
   alert(r&&r.ok?('Меню отправлено гостям: '+r.count+' блюд.'):('Не получилось: '+((r&&r.error)||'?')));
  }).catch(()=>alert('Нет связи с сервером.'));
 }
+/* ---------- ЗАКАЗЫ ИЗ ПРИЛОЖЕНИЯ: ДОСТАВКА И САМОВЫВОЗ (часть 2, план одобрен Рашидом 18.12.2026) ----------
+   Гость заказывает по ссылке меню (без номера стола). Заказ лежит на сервере, касса забирает список раз в 6 с.
+   Порядок: 🆕 новый → «Принять» (доставка — сначала вписать цену курьера из 闪送/达达/UU: она в счёт гостя)
+   → гость платит по QR / на карту и шлёт скриншот → «Оплачено» → «Готовится» (заказ встаёт в открытые доставки,
+   остаток занят) → «Отдал курьеру» / «Готов к выдаче» → «Выдан» (чек в истории, деньги в выручке, курьер — расход).
+   Наличные (самовывоз; доставка — только гостям с отметкой «доверяю»): без скриншота. */
+let webOrders=[], webSettings={}, webErr='', webSeen={}, webSig='';
+const WEB_ST={new:'🆕 Новый — примите',acc:'⏳ Принят — ждём оплату',shot:'💳 Гость прислал скриншот — проверьте поступление',
+ paid:'✅ Оплачен',cook:'🍳 Готовится',courier:'🛵 У курьера',ready:'📦 Готов, ждёт гостя',done:'✔️ Выдан',cancel:'✕ Отменён'};
+const WEB_PAY={wechat:'WeChat Pay',alipay:'Alipay',card:'Карта TJ (сомони)',cash:'Наличные'};
+const WEB_LANG={ru:'русский',uz:'узбекский',tg:'таджикский',en:'английский',zh:'китайский',es:'испанский',fr:'французский',pt:'португальский'};
+function webNeed(){return webOrders.filter(o=>o.status==='new'||o.status==='shot')}
+function webById(id){return webOrders.find(o=>o.id===id)}
+function pollWeb(){
+ if(!srvOn())return;
+ api('/api/web/list').then(r=>{
+  if(!r||!r.ok){webErr=(r&&r.error)||'сервер ответил непонятно';return}
+  webErr='';webOrders=r.orders||[];webSettings=r.settings||{};
+  let need=webNeed(), fresh=need.filter(o=>webSeen[o.id]!==o.status);
+  need.forEach(o=>webSeen[o.id]=o.status);
+  if(fresh.length)beep();
+  ringWhilePending();
+  paintWebBadge();
+  let sig=JSON.stringify(webOrders.map(o=>[o.id,o.status,o.fee,o.upd]));
+  if(sig!==webSig){webSig=sig;paintGuest();liveRefresh()}
+ }).catch(()=>{webErr='нет связи с сервером'});
+}
+function paintWebBadge(){
+ let b=document.getElementById('nav-delivery');if(!b)return;
+ let n=webNeed().length;
+ b.innerHTML='🚚 Доставка'+(n?` <span class="badge b-void">${n}</span>`:'');
+}
+function webDayText(d){
+ let t=dayKey(),tm=dayKey(new Date(Date.now()+864e5));
+ return d===t?'сегодня':d===tm?'<b>завтра</b>':esc(d);
+}
+function webWhen(o){return webDayText(o.day)+' · '+(o.time==='asap'?'как можно скорее':'к '+esc(o.time))}
+function webTotal(o){return (+o.food||0)+(+o.fee||0)}
+function webAddrText(o){return [o.addr,o.phone+(o.name?' ('+o.name+')':'')].filter(Boolean).join('\n')}
+function webMap(o){
+ if(o.geo)return `https://uri.amap.com/marker?position=${o.geo.lng},${o.geo.lat}&coordinate=wgs84&callnative=1`;
+ return 'https://uri.amap.com/search?keyword='+encodeURIComponent(o.addr||'');
+}
+function webCard(o){
+ let col=o.status==='new'||o.status==='shot'?'#dc2626':o.status==='done'||o.status==='cancel'?'#d1d5db':'#16a34a';
+ let id=esc(o.id), cash=o.pay==='cash', del=o.kind==='del';
+ let h=`<div class="panel" style="border:2px solid ${col}">`+
+  `<div class="row"><span><b>№${o.num} ${del?'🚚 Доставка':'🏃 Самовывоз'}</b> · ${webWhen(o)}<br>`+
+  `<span class="small">${since(new Date(o.ts).toISOString())} · гость пишет по-${esc((WEB_LANG[o.lang]||'русский').replace(/ий$/,'и'))}</span></span>`+
+  `<b>${money(webTotal(o))}</b></div>`+
+  `<div style="font-weight:700;margin:6px 0">${WEB_ST[o.status]||esc(o.status)}</div>`;
+ (o.items||[]).forEach(x=>{
+  h+=`<div class="row"><span>${esc(x.n)}${menuByName(x.n)?'':' <span class="badge b-void">нет в меню</span>'}`+
+     `${x.note?`<br><span class="note">💬 ${esc(x.note)}</span>`:''}</span><b>${qtyText(x.q)} × ${money(x.p)}</b></div>`;
+ });
+ h+=`<div class="sub"><span>Еда</span><span>${money(o.food)}</span></div>`+
+  (del?`<div class="sub"><span>Доставка (курьер, в счёт гостя)</span><span>${o.fee===null||o.fee===undefined?'<b style="color:#dc2626">не вписана</b>':money(o.fee)}</span></div>`:'')+
+  `<div class="sub"><span>Оплата</span><span><b>${WEB_PAY[o.pay]||esc(o.pay)}</b></span></div>`+
+  `<div class="sub"><span>Гость</span><span>${esc(o.name||'—')} · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> · заказов: ${(o.guest&&o.guest.n)||1}${o.guest&&o.guest.trust?' · ⭐':''}</span></div>`+
+  (del?`<div class="note" style="margin:6px 0">📍 ${esc(o.addr)}${o.geo?` <span class="small">(есть точка, ±${o.geo.acc||'?'} м)</span>`:''}</div>`:'')+
+  (o.comment?`<div class="note">💬 ${esc(o.comment)}</div>`:'')+
+  (o.msg?`<div class="small muted">Ваше сообщение гостю: ${esc(o.msg)}</div>`:'');
+ let a=[];
+ if(o.status==='new'){
+  a.push(del?`<button class="primary" onclick="webAccept('${id}')">✓ Принять и вписать доставку</button>`
+            :`<button class="primary" onclick="webSetSt('${id}','acc')">✓ Принять</button>`);
+  a.push(`<button class="danger" onclick="webReject('${id}')">✕ Отклонить</button>`);
+ }
+ if(o.status==='acc'&&!cash)a.push(`<button class="primary" onclick="webPaid('${id}')">✓ Оплачено (проверил поступление)</button>`);
+ if(o.status==='shot'){
+  a.push(`<button class="blue" onclick="webShot('${id}')">🖼 Скриншот оплаты</button>`);
+  a.push(`<button class="primary" onclick="webPaid('${id}')">✓ Оплачено</button>`);
+  a.push(`<button class="danger" onclick="webNoPay('${id}')">✕ Оплата не пришла</button>`);
+ }
+ if(o.status==='paid'||(o.status==='acc'&&cash))a.push(`<button class="primary" onclick="webCook('${id}')">🍳 Готовится</button>`);
+ if(o.status==='cook')a.push(del?`<button class="primary" onclick="webSetSt('${id}','courier')">🛵 Отдал курьеру</button>`
+                               :`<button class="primary" onclick="webSetSt('${id}','ready')">📦 Готов к выдаче</button>`);
+ if(o.status==='courier'||o.status==='ready'||(o.status==='cook'&&!del))a.push(`<button class="primary" onclick="webDone('${id}')">✔️ Выдан — закрыть чек</button>`);
+ if(del&&['new','acc','shot'].indexOf(o.status)>=0&&o.fee!==null&&o.fee!==undefined)a.push(`<button onclick="webFee('${id}')">✏️ Цена доставки</button>`);
+ if(del)a.push(`<button onclick="webCopy('${id}')">📋 Скопировать адрес и телефон</button>`,`<button onclick="window.open('${esc(webMap(o))}','_blank')">🗺 Карта (Amap)</button>`);
+ if(['done','cancel'].indexOf(o.status)<0){
+  a.push(`<button onclick="webMsg('${id}')">💬 Написать гостю</button>`);
+  if(['acc','paid','cook','courier','ready'].indexOf(o.status)>=0)a.push(`<button class="danger" onclick="webReject('${id}')">✕ Отменить</button>`);
+ }
+ a.push(o.guest&&o.guest.trust?`<button onclick="webTrust('${id}',false)">Убрать «доверяю»</button>`
+                              :`<button onclick="webTrust('${id}',true)">⭐ Доверяю — можно наличными</button>`);
+ return h+`<div class="actions">${a.join('')}</div></div>`;
+}
+function webPanel(){
+ if(!srvOn())return '<div class="panel"><h3>📱 Заказы из приложения</h3><p class="small muted">Чтобы принимать доставку и самовывоз от гостей, введите ключ кассы в «⚙️ Данные».</p></div>';
+ let today=dayKey();
+ let act=webOrders.filter(o=>['done','cancel'].indexOf(o.status)<0);
+ let need=act.filter(o=>o.status==='new'||o.status==='shot');
+ let work=act.filter(o=>need.indexOf(o)<0&&o.day<=today);
+ let later=act.filter(o=>need.indexOf(o)<0&&o.day>today);
+ let fin=webOrders.filter(o=>['done','cancel'].indexOf(o.status)>=0&&Date.now()-o.upd<20*3600e3);
+ let sortT=(a,b)=>(a.day+(a.time==='asap'?'00':a.time)).localeCompare(b.day+(b.time==='asap'?'00':b.time));
+ let h='<div id="webList"><h3>📱 Заказы из приложения</h3>';
+ if(webErr)h+=`<div class="warn">📡 ${esc(webErr)}</div>`;
+ if(!act.length)h+='<p class="muted">Сейчас заказов нет. Гостю дайте ссылку на меню без номера стола — там «Доставка» и «Самовывоз».</p>';
+ if(need.length)h+='<div class="sect">Нужно ваше действие</div>'+need.sort(sortT).map(webCard).join('');
+ if(work.length)h+='<div class="sect">В работе</div>'+work.sort(sortT).map(webCard).join('');
+ if(later.length)h+='<div class="sect">На завтра и позже</div>'+later.sort(sortT).map(webCard).join('');
+ if(fin.length)h+=`<details><summary class="small">Выданы и отменены за сутки: ${fin.length}</summary>${fin.map(webCard).join('')}</details>`;
+ let ps=webSettings||{};
+ h+=`<p class="small muted">Оплата в приложении: WeChat ${ps.wechat?'✓':'—'} · Alipay ${ps.alipay?'✓':'—'} · карта TJ ${ps.card&&+ps.rate?'✓':'—'} · наличные ✓ `+
+  `<button onclick="webPayScreen()">💳 Реквизиты</button></p></div>`;
+ return h;
+}
+function webPost(path,body){
+ return api(path,{method:'POST',body:JSON.stringify(body)}).then(r=>{
+  if(!r||!r.ok)throw new Error((r&&r.error)||'сервер не ответил');
+  return r;
+ });
+}
+function webSetSt(id,st,extra){
+ return webPost('/api/web/set',Object.assign({id:id,status:st},extra||{})).then(r=>{
+  let i=webOrders.findIndex(o=>o.id===id);if(i>=0)webOrders[i]=Object.assign(webOrders[i],r.order);
+  webSig='';pollWeb();renderDelivery();
+ }).catch(e=>alert('Не получилось: '+e.message));
+}
+function webAccept(id){
+ let o=webById(id);if(!o)return;
+ moneyPad('Цена курьера','№'+o.num+' · '+(o.addr||'').slice(0,40),o.fee||0,[8,10,12,15,20],
+  'Посмотрите цену в 闪送 / 达达 / UU跑腿 и впишите. Она добавится к счёту гостя, гость увидит итог и оплатит.',
+  v=>webSetSt(id,'acc',{fee:v}));
+}
+function webFee(id){
+ let o=webById(id);if(!o)return;
+ moneyPad('Цена курьера','№'+o.num,o.fee||0,[8,10,12,15,20],'Гость увидит новый итог.',
+  v=>webPost('/api/web/set',{id:id,fee:v}).then(()=>{webSig='';pollWeb()}).catch(e=>alert('Не получилось: '+e.message)));
+}
+function webReject(id){
+ let o=webById(id);if(!o)return;
+ let why=prompt('Отменить заказ №'+o.num+'?\n\nПричина для гостя (можно пусто), например: «плов закончился».','');
+ if(why===null)return;
+ webSetSt(id,'cancel',{msg:why.trim()});
+ let k=webKassaKey(o);if(db.delivery[k]){delete db.delivery[k];save()}
+}
+function webPaid(id){
+ let o=webById(id);if(!o)return;
+ if(!confirm('Деньги за заказ №'+o.num+' пришли?\n\n'+money(webTotal(o))+' · '+(WEB_PAY[o.pay]||o.pay)))return;
+ webSetSt(id,'paid');
+}
+function webNoPay(id){
+ let o=webById(id);if(!o)return;
+ let why=prompt('Что написать гостю?','Оплата не найдена. Проверьте сумму и пришлите скриншот ещё раз.');
+ if(why===null)return;
+ webSetSt(id,'acc',{msg:why.trim()});
+}
+function webMsg(id){
+ let o=webById(id);if(!o)return;
+ let m=prompt('Сообщение гостю (он увидит его на странице заказа):',o.msg||'');
+ if(m===null)return;
+ webPost('/api/web/set',{id:id,msg:m.trim()}).then(()=>{webSig='';pollWeb()}).catch(e=>alert('Не получилось: '+e.message));
+}
+function webTrust(id,on){
+ let o=webById(id);if(!o)return;
+ if(on&&!confirm('Доверять гостю '+o.phone+'?\n\nЕму будет можно заказывать доставку за наличные и большие заказы без предоплаты.'))return;
+ webPost('/api/web/trust',{phone:o.phone,trust:on}).then(()=>{webSig='';pollWeb()}).catch(e=>alert('Не получилось: '+e.message));
+}
+function webCopy(id){
+ let o=webById(id);if(!o)return;
+ let t=webAddrText(o);
+ let ok=()=>toast('Скопировано: адрес и телефон');
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,()=>prompt('Скопируйте:',t));
+ else prompt('Скопируйте:',t);
+}
+function webShot(id){
+ api('/api/web/kshot?id='+encodeURIComponent(id)).then(r=>{
+  if(!r||!r.ok||!r.img)return alert('Скриншота нет.');
+  let o=webById(id)||{};
+  document.getElementById('delivery').innerHTML=`<div class="panel"><h2>Скриншот оплаты №${o.num||''}</h2>`+
+   `<p>Ждём: <b>${money(webTotal(o))}</b> · ${WEB_PAY[o.pay]||''}${o.pay==='card'&&+webSettings.rate?` · ${(webTotal(o)*webSettings.rate).toFixed(2)} сомони`:''}</p>`+
+   `<p class="small">Сверьте сумму и время с приложением, куда пришли деньги. Скриншот можно подделать — главное, что деньги видны у вас.</p>`+
+   `<img src="${r.img}" style="width:100%;max-width:420px;border-radius:10px;display:block">`+
+   `<div class="actions"><button class="primary" onclick="webPaid('${esc(id)}')">✓ Оплачено</button>`+
+   `<button class="danger" onclick="webNoPay('${esc(id)}')">✕ Оплата не пришла</button>`+
+   `<button onclick="show('delivery')">← Назад</button></div></div>`;
+ }).catch(()=>alert('Нет связи с сервером.'));
+}
+// «Готовится» — заказ встаёт в открытые доставки: остаток занят, его видно на втором телефоне
+function webKassaKey(o){return 'W'+o.num+'-'+String(o.id).slice(0,4)}
+function webToKassa(o){
+ let k=webKassaKey(o);
+ if(db.delivery[k])return k;
+ let items=[];
+ (o.items||[]).forEach(x=>{
+  let m=menuByName(x.n);
+  items.push({name:x.n,price:+x.p,cost:m?(+m.k||0):0,qty:roundQty(+x.q),note:x.note||''});
+ });
+ if(o.kind==='del'&&+o.fee)items.push({name:'🛵 Доставка',price:+o.fee,cost:0,qty:1,note:''});
+ db.delivery[k]={items,started:new Date(o.ts).toISOString(),courier:o.kind==='del'?(+o.fee||0):0,wid:o.id,
+  label:(o.kind==='del'?'Доставка':'Самовывоз')+' №'+o.num};
+ save();
+ return k;
+}
+function webCook(id){
+ let o=webById(id);if(!o)return;
+ webToKassa(o);
+ webSetSt(id,'cook');
+}
+function webDone(id){
+ let o=webById(id);if(!o)return;
+ let pay=WEB_PAY[o.pay]||'Наличные';
+ if(o.pay==='card')pay='Карта TJ';
+ if(!confirm('Заказ №'+o.num+' выдан?\n\nЧек на '+money(webTotal(o))+' ('+pay+') попадёт в историю и выручку.'))return;
+ let k=webToKassa(o);
+ webSetSt(id,'done').then(()=>{if(db.delivery[k])closeOrder('delivery',k,pay)});
+}
+// предзаказы на сегодня — для подсказки «сколько варить»
+function preorders(dish,day){
+ day=day||dayKey();
+ return webOrders.filter(o=>o.day===day&&['cancel','done'].indexOf(o.status)<0)
+  .reduce((s,o)=>s+(o.items||[]).filter(x=>x.n===dish).reduce((a,x)=>a+(+x.q||0),0),0);
+}
+/* Реквизиты оплаты — только на сервере кафе (в коде и в общей базе их нет) */
+function webPayScreen(){
+ if(!srvOn())return alert('Сначала введите ключ кассы в «⚙️ Данные».');
+ let s=webSettings||{};
+ document.getElementById('delivery').innerHTML='<div class="panel"><h2>💳 Реквизиты для оплаты в приложении</h2>'+
+  '<p class="small">Хранятся только на сервере кафе — в коде и на GitHub их нет. Гость видит их только после того, как вы примете его заказ.</p>'+
+  `<label>QR-код WeChat Pay — ${s.wechat?'✓ загружен':'не загружен'}</label><input type="file" accept="image/*" onchange="webQr('wechat',this)">`+
+  (s.wechat?`<button onclick="webQrOff('wechat')">Убрать QR WeChat</button>`:'')+
+  `<label>QR-код Alipay — ${s.alipay?'✓ загружен':'не загружен'}</label><input type="file" accept="image/*" onchange="webQr('alipay',this)">`+
+  (s.alipay?`<button onclick="webQrOff('alipay')">Убрать QR Alipay</button>`:'')+
+  '<p class="small muted">QR «получить деньги» (收款码) — скриншот или фото, чтобы код был целиком и чётко.</p>'+
+  '<h3>Таджикская карта (только для доставки)</h3>'+
+  `<label>Номер карты</label><input id="wcard" inputmode="numeric" value="${esc(s.card||'')}">`+
+  `<label>Получатель (имя на карте)</label><input id="wholder" value="${esc(s.holder||'')}">`+
+  `<label>Банк</label><input id="wbank" value="${esc(s.bank||'')}">`+
+  `<label>Курс: сколько сомони за 1 ¥</label><input id="wrate" type="number" step="0.001" min="0" value="${+s.rate||''}">`+
+  '<p class="small muted">Гость увидит сумму в сомони: итог × курс. Пустой номер или курс — оплата на карту не предлагается.</p>'+
+  '<div class="actions"><button class="primary" onclick="webPaySave()">Сохранить</button><button onclick="show(\'delivery\')">← Назад</button></div>'+
+  '<p class="small" id="wpSt"></p></div>';
+}
+function webPaySave(){
+ let v=id=>document.getElementById(id).value.trim();
+ webPost('/api/web/settings',{card:v('wcard'),holder:v('wholder'),bank:v('wbank'),rate:+v('wrate').replace(',','.')||0})
+  .then(r=>{webSettings=Object.assign(webSettings,{card:v('wcard'),holder:v('wholder'),bank:v('wbank'),rate:+v('wrate')||0});
+   toast('Реквизиты сохранены');show('delivery')})
+  .catch(e=>alert('Не получилось: '+e.message));
+}
+function webQr(kind,inp){
+ let f=inp.files&&inp.files[0];if(!f)return;
+ let rd=new FileReader();
+ rd.onload=()=>{
+  let img=new Image();
+  img.onload=()=>{
+   let k=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement('canvas');
+   c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+   let g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+   let q=0.92,url=c.toDataURL('image/jpeg',q);
+   while(url.length>500000&&q>0.5){q-=0.1;url=c.toDataURL('image/jpeg',q)}
+   webPost('/api/web/settings',{[kind]:url}).then(()=>{webSettings[kind]=true;toast('QR '+(kind==='wechat'?'WeChat':'Alipay')+' загружен');webPayScreen()})
+    .catch(e=>alert('Не получилось: '+e.message));
+  };
+  img.src=rd.result;
+ };
+ rd.readAsDataURL(f);
+}
+function webQrOff(kind){
+ if(!confirm('Убрать QR? Гости не смогут платить этим способом.'))return;
+ webPost('/api/web/settings',{[kind]:''}).then(()=>{webSettings[kind]=false;webPayScreen()}).catch(e=>alert('Не получилось: '+e.message));
+}
+
 /* ---------- СТОЛЫ ---------- */
 function billCard(k){
  let o=db.open[k],sum=total(o);
@@ -988,7 +1261,7 @@ function orderScreen(type,id){
  if(type==='quick')return quickScreen();
  let o=getOrder(type,id);if(!o)return show(type==='table'?'tables':'delivery');
  setSection(type==='table'?'tables':'delivery');
- let title=type==='table'?tableName(id):'Доставка '+id;
+ let title=type==='table'?tableName(id):(o.label||'Доставка '+id);
  let h=`<div class="panel"><h2>${esc(title)} <span class="small">${since(o.started)}</span></h2><div class="grid">`;
  menuInOrder().forEach(({m,i})=>{
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
@@ -1380,7 +1653,9 @@ function forecastText(dish){
  let t=`обычно в ${WD[new Date().getDay()]} ${Math.round(f.base)} (бывало ${Math.round(f.lo)}–${Math.round(f.hi)})`;
  if(f.trend<0.92)t+=`, последние 2 недели меньше обычного (−${Math.round((1-f.trend)*100)}%)`;
  if(f.trend>1.08)t+=`, последние 2 недели больше обычного (+${Math.round((f.trend-1)*100)}%)`;
- return t+`: <b>${kazanAdvice(f.est,kz.size)}</b>`;
+ let pre=typeof preorders==='function'?preorders(dish):0;
+ if(pre)t+=`; <b>предзаказы на сегодня: ${qtyText(pre)}</b>`;
+ return t+`: <b>${kazanAdvice(f.est+pre,kz.size)}</b>`;
 }
 
 /* --- утро: «Что сварили сегодня?» --- */
@@ -2025,9 +2300,12 @@ function payScreen(type,id){
 function closeOrder(type,id,pay){
  let o=getOrder(type,id);if(!o||!o.items.length)return;
  let sub=total(o),disc=+o.discount||0;
- let rec={num:db.counter++,type,id,label:type==='table'?tableName(id):'Доставка',items:o.items,subtotal:sub,discount:disc,total:Math.max(0,sub-disc),courier:type==='delivery'?(+o.courier||0):0,pay,time:new Date().toISOString()};
+ let rec={num:db.counter++,type,id,label:type==='table'?tableName(id):(o.label||'Доставка'),items:o.items,subtotal:sub,discount:disc,total:Math.max(0,sub-disc),courier:type==='delivery'?(+o.courier||0):0,pay,time:new Date().toISOString()};
+ if(o.wid)rec.wid=o.wid;
  db.orders.push(rec);
  stockApply(rec.items,-1);                   // продано — снимаем с остатка
+ // заказ из приложения закрыли обычной оплатой — гость увидит «Выдан»
+ if(o.wid&&typeof webById==='function'){let w=webById(o.wid);if(w&&w.status!=='done')webPost('/api/web/set',{id:o.wid,status:'done'}).catch(()=>{})}
  if(type==='table')delete db.open[id];else delete db.delivery[id];
  save();
  // принтера в кафе пока нет: печать по умолчанию выключена, включается в «⚙️ Данные».
@@ -2073,10 +2351,10 @@ function newDelivery(){
 }
 function renderDelivery(){
  hideBar();
- let h='<div class="panel"><button class="primary" onclick="newDelivery()">＋ Новый заказ доставки</button><h3>Открытые доставки</h3>';
+ let h='<div class="panel">'+webPanel()+'</div><div class="panel"><button class="primary" onclick="newDelivery()">＋ Новый заказ доставки</button><h3>Открытые доставки</h3>';
  let ids=Object.keys(db.delivery);
  if(!ids.length)h+='<p class="muted">Нет открытых заказов.</p>';
- ids.forEach(id=>h+=`<div class="row"><span>${esc(id)}<br><span class="small">${since(db.delivery[id].started)}</span></span><b>${money(total(db.delivery[id]))}</b><button onclick="orderScreen('delivery','${esc(id)}')">Открыть</button></div>`);
+ ids.forEach(id=>h+=`<div class="row"><span>${esc(db.delivery[id].label||id)}<br><span class="small">${since(db.delivery[id].started)}</span></span><b>${money(total(db.delivery[id]))}</b><button onclick="orderScreen('delivery','${esc(id)}')">Открыть</button></div>`);
  h+='</div>';
  document.getElementById('delivery').innerHTML=h;
 }

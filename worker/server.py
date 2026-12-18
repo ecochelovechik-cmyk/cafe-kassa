@@ -19,6 +19,7 @@ import argparse
 import base64
 import re
 import hmac
+import secrets
 import json
 import os
 import sqlite3
@@ -80,6 +81,23 @@ CREATE TABLE IF NOT EXISTS menu (
   id   INTEGER PRIMARY KEY CHECK (id = 1),
   data TEXT    NOT NULL,
   ts   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS web_orders (
+  id     TEXT PRIMARY KEY,          -- секрет: по нему гость видит свой заказ
+  num    INTEGER NOT NULL,          -- короткий номер для разговора «заказ №7»
+  data   TEXT    NOT NULL,          -- всё остальное: вид, когда, блюда, контакты, оплата, статус
+  shot   BLOB,                      -- скриншот оплаты (jpeg/png, до 1 МБ)
+  ts     INTEGER NOT NULL,
+  upd    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_web_upd ON web_orders(upd);
+CREATE TABLE IF NOT EXISTS guests (
+  phone  TEXT PRIMARY KEY,
+  data   TEXT    NOT NULL           -- имя, адреса, сколько заказов, «доверяю — можно наличными»
+);
+CREATE TABLE IF NOT EXISTS kv (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
 );
 """
 
@@ -470,12 +488,347 @@ def get_menu():
     with DB_LOCK:
         row = DB.execute('SELECT data, ts FROM menu WHERE id = 1').fetchone()
     if not row:
-        return {'ok': True, 'updated': 0, 'items': [], 'kassa': kassa_online()}
+        return {'ok': True, 'updated': 0, 'items': [], 'kassa': kassa_online(), 'pays': web_pays_available()}
     try:
         items = json.loads(row[0])
     except ValueError:
         items = []
-    return {'ok': True, 'updated': row[1], 'items': items, 'kassa': kassa_online()}
+    return {'ok': True, 'updated': row[1], 'items': items, 'kassa': kassa_online(), 'pays': web_pays_available()}
+
+
+# ---------- Заказы из приложения: доставка и самовывоз (часть 2, план одобрен Рашидом 18.12.2026) ----------
+# Гость: «доставка / самовывоз», на сегодня (как можно скорее или ко времени) или на завтра.
+# Цены гость не присылает — сервер считает по меню, которое выложила касса.
+# Порядок: new → касса «Принять» (для доставки — вписывает цену курьера, она в счёт гостя) → acc
+#   → гость платит и шлёт скриншот → shot → касса «Оплачено» → paid → cook → courier / ready → done.
+#   Наличные (самовывоз; доставка — только «доверенным»): acc → cook → … без скриншота.
+#   cancel — отменил гость (пока не оплачен) или отклонила касса.
+# Реквизиты оплаты (QR WeChat/Alipay, таджикская карта, курс сомони) лежат только здесь, в базе сервера;
+# гость видит их только для своего принятого заказа.
+WEB = {
+    'keepMs': 30 * 24 * HOUR_MS,     # заказы и скриншоты храним 30 дней
+    'shotBytes': 1024 * 1024,
+    'activePerPhone': 3,
+    'perHour': 60,                   # всего новых заказов в час — защита от засорения
+    'bigCash': 200,                  # от этой суммы еды — только предоплата (кроме «доверенных»)
+    'qrBytes': 400 * 1024,           # картинка QR оплаты
+}
+WEB_KINDS = ('del', 'pick')
+WEB_PAYS = ('wechat', 'alipay', 'card', 'cash')
+WEB_STATUS = ('new', 'acc', 'shot', 'paid', 'cook', 'courier', 'ready', 'done', 'cancel')
+WEB_LANGS = ('ru', 'uz', 'tg', 'en', 'zh', 'es', 'fr', 'pt')
+
+
+def kv_get(k, dflt=None):
+    with DB_LOCK:
+        row = DB.execute('SELECT v FROM kv WHERE k = ?', (k,)).fetchone()
+    return json.loads(row[0]) if row else dflt
+
+
+def kv_set(k, v):
+    with DB_LOCK, DB:
+        DB.execute('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+                   (k, json.dumps(v, ensure_ascii=False)))
+
+
+def web_settings():
+    return kv_get('web', {}) or {}
+
+
+def web_pays_available(st=None):
+    st = st if st is not None else web_settings()
+    return {'wechat': bool(st.get('wechat')), 'alipay': bool(st.get('alipay')),
+            'card': bool(st.get('card') and st.get('rate'))}
+
+
+def clean_phone(v):
+    v = re.sub(r'[^\d+]', '', str(v or ''))[:20]
+    v = v[:1] + v[1:].replace('+', '')
+    return v if 6 <= len(v.lstrip('+')) <= 16 else ''
+
+
+def menu_prices():
+    with DB_LOCK:
+        row = DB.execute('SELECT data FROM menu WHERE id = 1').fetchone()
+    try:
+        items = json.loads(row[0]) if row else []
+    except ValueError:
+        items = []
+    return {m.get('n'): m for m in items if m.get('n')}
+
+
+def guest_get(phone):
+    with DB_LOCK:
+        row = DB.execute('SELECT data FROM guests WHERE phone = ?', (phone,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def guest_put(phone, g):
+    with DB_LOCK, DB:
+        DB.execute('INSERT INTO guests (phone, data) VALUES (?, ?) ON CONFLICT(phone) DO UPDATE SET data = excluded.data',
+                   (phone, json.dumps(g, ensure_ascii=False)))
+
+
+def web_sweep(c):
+    c.execute('DELETE FROM web_orders WHERE upd < ?', (now_ms() - WEB['keepMs'],))
+
+
+def web_row(oid):
+    with DB_LOCK:
+        row = DB.execute('SELECT id, num, data, shot IS NOT NULL, ts, upd FROM web_orders WHERE id = ?', (oid,)).fetchone()
+    if not row:
+        raise BadRequest('заказ не найден', 404)
+    d = json.loads(row[2])
+    d.update({'id': row[0], 'num': row[1], 'hasShot': bool(row[3]), 'ts': row[4], 'upd': row[5]})
+    return d
+
+
+def web_save(d, shot=None):
+    keep = {k: v for k, v in d.items() if k not in ('id', 'num', 'hasShot', 'ts', 'upd')}
+    with DB_LOCK, DB:
+        if shot is None:
+            DB.execute('UPDATE web_orders SET data = ?, upd = ? WHERE id = ?',
+                       (json.dumps(keep, ensure_ascii=False), now_ms(), d['id']))
+        else:
+            DB.execute('UPDATE web_orders SET data = ?, shot = ?, upd = ? WHERE id = ?',
+                       (json.dumps(keep, ensure_ascii=False), shot, now_ms(), d['id']))
+
+
+def web_total(d):
+    return round((d.get('food') or 0) + (d.get('fee') or 0), 2)
+
+
+def web_order_new(body):
+    b = body or {}
+    kind = clamp_str(b.get('kind'), 8)
+    if kind not in WEB_KINDS:
+        raise BadRequest('неизвестный вид заказа')
+    day = clamp_str(b.get('day'), 10)
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
+        raise BadRequest('неверная дата')
+    try:
+        dts = time.mktime(time.strptime(day, '%Y-%m-%d'))
+    except ValueError:
+        raise BadRequest('неверная дата')
+    if not -2 * 86400 <= dts - time.time() <= 3 * 86400:
+        raise BadRequest('заказ принимаем на сегодня и на завтра')
+    tm = clamp_str(b.get('time'), 5)
+    if tm != 'asap' and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', tm):
+        raise BadRequest('неверное время')
+    phone = clean_phone(b.get('phone'))
+    if not phone:
+        raise BadRequest('нужен номер телефона', 422)
+    name = clamp_str(b.get('name'), 60)
+    addr = clamp_str(b.get('addr'), 300)
+    if kind == 'del' and len(addr) < 5:
+        raise BadRequest('нужен адрес доставки', 422)
+    pay = clamp_str(b.get('pay'), 8)
+    if pay not in WEB_PAYS:
+        raise BadRequest('выберите оплату')
+    avail = web_pays_available()
+    if pay != 'cash' and not avail.get(pay):
+        raise BadRequest('этот способ оплаты сейчас недоступен', 422)
+    if pay == 'card' and kind != 'del':
+        raise BadRequest('перевод на карту — только для доставки', 422)
+    prices = menu_prices()
+    items, food = [], 0.0
+    for it in clean_items(b.get('items')):
+        m = prices.get(it['n'])
+        if not m:
+            continue   # блюда нет в меню кассы — не берём
+        p = float(m.get('p') or 0)
+        it['p'] = int(p) if p == int(p) else p
+        items.append(it)
+        food += p * it['q']
+    if not items:
+        raise BadRequest('пустой заказ')
+    food = round(food, 2)
+    g = guest_get(phone)
+    trusted = bool(g.get('trust'))
+    if pay == 'cash' and not trusted:
+        if kind == 'del':
+            raise BadRequest('cash_del', 422)   # гость покажет понятный текст на своём языке
+        if food >= WEB['bigCash']:
+            raise BadRequest('cash_big', 422)
+    geo = b.get('geo') if isinstance(b.get('geo'), dict) else None
+    if geo:
+        try:
+            geo = {'lat': round(float(geo['lat']), 6), 'lng': round(float(geo['lng']), 6),
+                   'acc': int(float(geo.get('acc') or 0))}
+            if not (-90 <= geo['lat'] <= 90 and -180 <= geo['lng'] <= 180):
+                geo = None
+        except (KeyError, TypeError, ValueError):
+            geo = None
+    lang = clamp_str(b.get('lang'), 2)
+    d = {'kind': kind, 'day': day, 'time': tm, 'items': items, 'food': food, 'fee': 0 if kind == 'pick' else None,
+         'name': name, 'phone': phone, 'addr': addr if kind == 'del' else '', 'geo': geo,
+         'comment': clamp_str(b.get('comment'), 300), 'lang': lang if lang in WEB_LANGS else 'ru',
+         'pay': pay, 'status': 'new', 'msg': '', 'hist': [['new', now_ms()]]}
+    t = now_ms()
+    with DB_LOCK, DB:
+        web_sweep(DB)
+        if DB.execute('SELECT COUNT(*) FROM web_orders WHERE ts > ?', (t - HOUR_MS,)).fetchone()[0] >= WEB['perHour']:
+            raise BadRequest('слишком много заказов, попробуйте позже', 429)
+        act = 0
+        for (raw,) in DB.execute('SELECT data FROM web_orders WHERE ts > ?', (t - 3 * 86400 * 1000,)):
+            x = json.loads(raw)
+            if x.get('phone') == phone and x.get('status') not in ('done', 'cancel'):
+                act += 1
+        if act >= WEB['activePerPhone']:
+            raise BadRequest('too_many', 429)
+        num = DB.execute('SELECT COALESCE(MAX(num), 0) FROM web_orders WHERE ts > ?', (t - 20 * HOUR_MS,)).fetchone()[0] + 1
+        oid = secrets.token_urlsafe(12)
+        DB.execute('INSERT INTO web_orders (id, num, data, ts, upd) VALUES (?, ?, ?, ?, ?)',
+                   (oid, num, json.dumps(d, ensure_ascii=False), t, t))
+    g.update({'name': name or g.get('name', ''), 'n': int(g.get('n') or 0) + 1, 'last': t})
+    if addr and kind == 'del':
+        adr = [a for a in (g.get('addrs') or []) if a != addr]
+        g['addrs'] = ([addr] + adr)[:5]
+    guest_put(phone, g)
+    what = '🚚 Доставка' if kind == 'del' else '🏃 Самовывоз'
+    # кафе в Китае (UTC+8), сервер — в Ташкенте: «сегодня» считаем по часам кафе
+    when = ('сегодня' if day == time.strftime('%Y-%m-%d', time.gmtime(time.time() + 8 * 3600)) else day) + \
+        (' как можно скорее' if tm == 'asap' else ' к ' + tm)
+    threading.Thread(target=push_all, args=(f'{what} №{num} — {food:g} ¥', f'{when}. ' + ', '.join(
+        f"{i['n']} ×{i['q']}" for i in items)[:150], f'web-{oid}'), daemon=True).start()
+    return {'ok': True, 'id': oid, 'num': num}
+
+
+def web_public(d, with_pay=True):
+    """Что видит гость: без чужих данных, с реквизитами — только для принятого заказа с предоплатой."""
+    out = {k: d.get(k) for k in ('num', 'kind', 'day', 'time', 'items', 'food', 'fee', 'pay', 'status', 'msg',
+                                  'name', 'addr', 'ts', 'hasShot')}
+    out['total'] = web_total(d) if d.get('fee') is not None else None
+    if with_pay and d.get('status') in ('acc', 'shot') and d.get('pay') != 'cash':
+        st = web_settings()
+        if d['pay'] in ('wechat', 'alipay'):
+            out['payQr'] = st.get(d['pay']) or ''
+        elif d['pay'] == 'card':
+            rate = float(st.get('rate') or 0)
+            out['card'] = {'num': st.get('card') or '', 'holder': st.get('holder') or '', 'bank': st.get('bank') or '',
+                           'somoni': round(web_total(d) * rate, 2) if rate else None, 'rate': rate}
+    return out
+
+
+def web_status(oid):
+    return {'ok': True, 'order': web_public(web_row(oid))}
+
+
+def web_shot(body):
+    b = body or {}
+    d = web_row(clamp_str(b.get('id'), 40))
+    if d['status'] not in ('acc', 'shot') or d.get('pay') == 'cash':
+        raise BadRequest('сейчас скриншот не нужен', 409)
+    img = str(b.get('img') or '')
+    m = re.fullmatch(r'data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)', img)
+    if not m:
+        raise BadRequest('это не картинка')
+    raw = base64.b64decode(m.group(2))
+    if len(raw) > WEB['shotBytes']:
+        raise BadRequest('картинка больше 1 МБ')
+    d['status'] = 'shot'
+    d['hist'].append(['shot', now_ms()])
+    web_save(d, shot=('data:image/%s;base64,' % m.group(1)) + m.group(2))
+    threading.Thread(target=push_all, args=(f'💳 Оплата заказа №{d["num"]}', f'Гость прислал скриншот: {web_total(d):g} ¥. '
+                                            'Проверьте поступление и нажмите «Оплачено».', f'web-{d["id"]}'),
+                     daemon=True).start()
+    return {'ok': True, 'order': web_public(web_row(d['id']))}
+
+
+def web_cancel(body):
+    d = web_row(clamp_str((body or {}).get('id'), 40))
+    if d['status'] not in ('new', 'acc'):
+        raise BadRequest('заказ уже оплачен или готовится — позвоните в кафе', 409)
+    d['status'] = 'cancel'
+    d['msg'] = d.get('msg') or ''
+    d['hist'].append(['cancel-guest', now_ms()])
+    web_save(d)
+    threading.Thread(target=push_all, args=(f'✕ Гость отменил заказ №{d["num"]}', '', f'web-{d["id"]}'), daemon=True).start()
+    return {'ok': True, 'order': web_public(web_row(d['id']))}
+
+
+# --- касса ---
+def web_list():
+    LAST_POLL[0] = now_ms()
+    with DB_LOCK, DB:
+        web_sweep(DB)
+        rows = DB.execute('SELECT id, num, data, shot IS NOT NULL, ts, upd FROM web_orders '
+                          'WHERE upd > ? ORDER BY ts', (now_ms() - 3 * 86400 * 1000,)).fetchall()
+    out = []
+    for r in rows:
+        d = json.loads(r[2])
+        d.update({'id': r[0], 'num': r[1], 'hasShot': bool(r[3]), 'ts': r[4], 'upd': r[5]})
+        g = guest_get(d.get('phone') or '')
+        d['guest'] = {'n': g.get('n', 0), 'trust': bool(g.get('trust'))}
+        out.append(d)
+    st = web_settings()
+    return {'ok': True, 'orders': out,
+            'settings': dict({k: st.get(k, '') for k in ('card', 'holder', 'bank', 'rate')},
+                             wechat=bool(st.get('wechat')), alipay=bool(st.get('alipay')))}
+
+
+def web_get_shot(oid):
+    with DB_LOCK:
+        row = DB.execute('SELECT shot FROM web_orders WHERE id = ?', (oid,)).fetchone()
+    if not row:
+        raise BadRequest('заказ не найден', 404)
+    return {'ok': True, 'img': row[0] or ''}
+
+
+def web_set(body):
+    b = body or {}
+    d = web_row(clamp_str(b.get('id'), 40))
+    if 'fee' in b:
+        try:
+            fee = round(max(0.0, min(500.0, float(b.get('fee')))), 2)
+        except (TypeError, ValueError):
+            raise BadRequest('неверная цена доставки')
+        d['fee'] = int(fee) if fee == int(fee) else fee
+    if 'msg' in b:
+        d['msg'] = clamp_str(b.get('msg'), 200)
+    st = clamp_str(b.get('status'), 8)
+    if st:
+        if st not in WEB_STATUS:
+            raise BadRequest('неизвестный статус')
+        if st == 'acc' and d.get('kind') == 'del' and d.get('fee') is None:
+            raise BadRequest('сначала впишите цену доставки')
+        d['status'] = st
+        d['hist'].append([st, now_ms()])
+    web_save(d)
+    return {'ok': True, 'order': web_row(d['id'])}
+
+
+def web_set_settings(body):
+    b = body or {}
+    st = web_settings()
+    for k in ('card', 'holder', 'bank'):
+        if k in b:
+            st[k] = clamp_str(b.get(k), 60)
+    if 'rate' in b:
+        try:
+            st['rate'] = max(0.0, min(100.0, float(b.get('rate') or 0)))
+        except (TypeError, ValueError):
+            raise BadRequest('неверный курс')
+    for k in ('wechat', 'alipay'):
+        if k in b:
+            v = str(b.get(k) or '')
+            if v and not re.fullmatch(r'data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+', v):
+                raise BadRequest('QR — не картинка')
+            if len(v) > WEB['qrBytes'] * 4 // 3 + 40:
+                raise BadRequest('картинка QR слишком большая')
+            st[k] = v
+    kv_set('web', st)
+    return {'ok': True, 'pays': web_pays_available(st)}
+
+
+def web_trust(body):
+    phone = clean_phone((body or {}).get('phone'))
+    if not phone:
+        raise BadRequest('нет телефона')
+    g = guest_get(phone)
+    g['trust'] = bool((body or {}).get('trust'))
+    guest_put(phone, g)
+    return {'ok': True, 'trust': g['trust']}
 
 
 def key_ok(got):
@@ -483,7 +836,8 @@ def key_ok(got):
     return bool(KASSA_KEY) and hmac.compare_digest((got or '').encode(), KASSA_KEY.encode())
 
 
-KASSA_ROUTES = ('/api/pending', '/api/ack', '/api/menu', '/api/push/key', '/api/push/sub', '/api/push/test', '/api/sync')
+KASSA_ROUTES = ('/api/pending', '/api/ack', '/api/menu', '/api/push/key', '/api/push/sub', '/api/push/test', '/api/sync',
+                '/api/web/list', '/api/web/set', '/api/web/kshot', '/api/web/settings', '/api/web/trust')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -511,6 +865,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def path_only(self):
         return self.path.split('?', 1)[0].rstrip('/') or '/'
+
+    def query(self, k):
+        q = urllib.parse.parse_qs(self.path.split('?', 1)[1] if '?' in self.path else '')
+        return clamp_str((q.get(k) or [''])[0], 64)
 
     def read_json(self, limit=None):
         n = int(self.headers.get('Content-Length') or 0)
@@ -541,6 +899,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(get_menu())
             if path == '/api/order' and method == 'POST':
                 return self.send(post_order(self.read_json()))
+            if path == '/api/web/order' and method == 'POST':
+                return self.send(web_order_new(self.read_json()))
+            if path == '/api/web/status' and method == 'GET':
+                return self.send(web_status(self.query('id')))
+            if path == '/api/web/shot' and method == 'POST':
+                return self.send(web_shot(self.read_json(WEB['shotBytes'] * 4 // 3 + 4096)))
+            if path == '/api/web/cancel' and method == 'POST':
+                return self.send(web_cancel(self.read_json()))
             # --- касса, с ключом ---
             if path in KASSA_ROUTES:
                 if not key_ok(self.headers.get('X-Kassa-Key')):
@@ -567,6 +933,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(sync_get(num('rs'), num('sv')))
                 if path == '/api/sync' and method == 'POST':
                     return self.send(sync_post(self.read_json(LIMITS['syncBytes'])))
+                if path == '/api/web/list' and method == 'GET':
+                    return self.send(web_list())
+                if path == '/api/web/set' and method == 'POST':
+                    return self.send(web_set(self.read_json()))
+                if path == '/api/web/kshot' and method == 'GET':
+                    return self.send(web_get_shot(self.query('id')))
+                if path == '/api/web/settings' and method == 'POST':
+                    return self.send(web_set_settings(self.read_json(WEB['qrBytes'] * 3)))
+                if path == '/api/web/trust' and method == 'POST':
+                    return self.send(web_trust(self.read_json()))
                 if path == '/api/push/test' and method == 'POST':
                     ok, n = push_all('🔔 Проверка оповещений', 'Так будут приходить заказы гостей.', 'test')
                     return self.send({'ok': True, 'sent': ok, 'phones': n})
