@@ -180,7 +180,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-19.4';
+const APP_VERSION='2026-12-19.5';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -259,6 +259,9 @@ let storageOk=(function(){
  try{localStorage.setItem('__t','1');localStorage.removeItem('__t');return true}catch(e){return false}
 })();
 let db=load();
+// переименование при запуске сразу записать и отправить в общую базу: иначе оно жило только в памяти,
+// а старая копия кассы (сайт после выкладки ~10 мин отдаёт то старую, то новую) снова показывала два «Манты»
+if(splitManti.changed)setTimeout(save,0);
 let histFilter='all';
 
 /* Блюда, переименованные в русские названия. Касса находит блюдо по имени
@@ -282,9 +285,9 @@ function renameDishes(d){
 function splitManti(d){
  const MANTI1='Манты (1 шт)';
  let mm=(d.menu||[]).filter(m=>m.n==='Манты');
- if(mm.length>1&&!d.menu.some(m=>m.n===MANTI1))mm.forEach(m=>{if(+m.p<15)m.n=MANTI1});
+ if(mm.length>1&&!d.menu.some(m=>m.n===MANTI1))mm.forEach(m=>{if(+m.p<15){m.n=MANTI1;splitManti.changed=true}});
  if(!(d.menu||[]).some(m=>m.n===MANTI1))return;   // в меню не разделили — чеки не трогаем
- let fix=x=>{if(x&&x.name==='Манты'&&+x.price>0&&+x.price<15)x.name=MANTI1};
+ let fix=x=>{if(x&&x.name==='Манты'&&+x.price>0&&+x.price<15){x.name=MANTI1;splitManti.changed=true}};
  [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{},...(d.orders||[])].forEach(o=>(o.items||[]).forEach(fix));
  (d.waste||[]).forEach(fix);
 }
