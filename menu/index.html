@@ -64,10 +64,14 @@ footer b{color:#374151}
 .msg.warn{background:#fef3c7;color:#92400e}
 .msg b{font-weight:700}
 /* переключатель языков */
-.langs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:12px}
-.langs button{border:0;border-radius:999px;padding:7px 13px;font-size:14px;font-family:inherit;
- background:#374151;color:#d1d5db;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.langs button.on{background:#fff;color:#111827;font-weight:700}
+.langs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;max-width:360px;margin:12px auto 0}
+.langs button{position:relative;border:2px solid transparent;border-radius:10px;height:44px;padding:0;
+ font-size:15px;font-weight:700;font-family:inherit;color:#fff;cursor:pointer;overflow:hidden;
+ background-size:cover;background-position:center;-webkit-tap-highlight-color:transparent;
+ text-shadow:0 1px 2px #000,0 0 4px #000;opacity:.85}
+.langs button::before{content:'';position:absolute;inset:0;background:linear-gradient(#0000 40%,#0006)}
+.langs button span{position:relative}
+.langs button.on{border-color:#fff;opacity:1;box-shadow:0 0 0 2px #f59e0b}
 /* карточка блюда */
 .dovl{position:fixed;inset:0;background:#00000099;z-index:20;display:flex;
  align-items:flex-end;justify-content:center}
@@ -130,7 +134,7 @@ footer b{color:#374151}
 <div id="qr" class="dovl hidden"></div>
 <script src="../lib/qrcode.js"></script>
 <!-- ?v= — меняй при каждой правке i18n.js, иначе телефоны гостей держат старые переводы в кэше -->
-<script src="i18n.js?v=2026-12-17.2"></script>
+<script src="i18n.js?v=2026-12-18.1"></script>
 <script>
 /* Меню для гостей.
  *
@@ -258,10 +262,26 @@ function setLang(l){
  try{ localStorage.setItem('plov_lang', l); }catch(e){}
  applyLang();
 }
+/* Флаги на кнопках языков — простые картинки, рисуются здесь же
+   (эмодзи-флаги на части китайских телефонов и в Windows не показываются). */
+var FLAG = {
+ ru: '<rect width="30" height="20" fill="#fff"/><rect y="6.67" width="30" height="6.67" fill="#0039a6"/><rect y="13.33" width="30" height="6.67" fill="#d52b1e"/>',
+ uz: '<rect width="30" height="20" fill="#1eb53a"/><rect width="30" height="13.6" fill="#fff"/><rect width="30" height="6.4" fill="#0099b5"/><rect y="6.4" width="30" height=".6" fill="#ce1126"/><rect y="13" width="30" height=".6" fill="#ce1126"/><circle cx="5" cy="3.2" r="2.2" fill="#fff"/><circle cx="5.9" cy="3.2" r="2" fill="#0099b5"/>',
+ tg: '<rect width="30" height="20" fill="#006600"/><rect width="30" height="14.3" fill="#fff"/><rect width="30" height="5.7" fill="#cc0000"/><path d="M13 12h4l-.5-2-1.5 1-1.5-1z" fill="#f8c300"/>',
+ en: '<rect width="30" height="20" fill="#012169"/><path d="M0 0l30 20M30 0L0 20" stroke="#fff" stroke-width="4"/><path d="M0 0l30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.6"/><path d="M15 0v20M0 10h30" stroke="#fff" stroke-width="6"/><path d="M15 0v20M0 10h30" stroke="#c8102e" stroke-width="3.4"/>',
+ zh: '<rect width="30" height="20" fill="#de2910"/><path d="M5 2l1.18 3.62H10L6.9 7.86 8.1 11.5 5 9.26 1.9 11.5l1.2-3.64L0 5.62h3.82z" fill="#ffde00"/><g fill="#ffde00"><circle cx="11" cy="2" r=".9"/><circle cx="13" cy="4" r=".9"/><circle cx="13" cy="7" r=".9"/><circle cx="11" cy="9" r=".9"/></g>',
+ es: '<rect width="30" height="20" fill="#aa151b"/><rect y="5" width="30" height="10" fill="#f1bf00"/>',
+ fr: '<rect width="30" height="20" fill="#ef4135"/><rect width="20" height="20" fill="#fff"/><rect width="10" height="20" fill="#0055a4"/>',
+ pt: '<rect width="30" height="20" fill="#009c3b"/><path d="M15 2l12 8-12 8-12-8z" fill="#ffdf00"/><circle cx="15" cy="10" r="4.3" fill="#002776"/>'
+};
+function flagBg(l){
+ var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20" preserveAspectRatio="none">' + (FLAG[l] || '') + '</svg>';
+ return 'background-image:url(&quot;data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, '%27') + '&quot;)';
+}
 function renderLangs(){
  document.getElementById('langs').innerHTML = LANGS.map(function(l){
-  return '<button class="' + (l[0] === LANG ? 'on' : '') + '" onclick="setLang(&quot;' +
-   l[0] + '&quot;)">' + esc(l[1]) + '</button>';
+  return '<button class="' + (l[0] === LANG ? 'on' : '') + '" style="' + flagBg(l[0]) + '" onclick="setLang(&quot;' +
+   l[0] + '&quot;)" aria-label="' + esc(l[1]) + '"><span>' + esc(l[1]) + '</span></button>';
  }).join('');
 }
 function applyLang(){
