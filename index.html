@@ -180,7 +180,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-19.5';
+const APP_VERSION='2026-12-19.6';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -259,9 +259,11 @@ let storageOk=(function(){
  try{localStorage.setItem('__t','1');localStorage.removeItem('__t');return true}catch(e){return false}
 })();
 let db=load();
-// переименование при запуске сразу записать и отправить в общую базу: иначе оно жило только в памяти,
-// а старая копия кассы (сайт после выкладки ~10 мин отдаёт то старую, то новую) снова показывала два «Манты»
-if(splitManti.changed)setTimeout(save,0);
+/* Любая правка данных при обновлении кассы (переименования, новые блюда, цены, себестоимость и всё, что
+   добавится потом в load) сразу записывается и уходит в общую базу. Иначе она живёт только в памяти до первого
+   действия, а сайт после выкладки ~10 мин отдаёт то старую, то новую копию — и старая показывает прежние данные
+   (так было с «Манты (1 шт)», 18.12.2026). Рашид: «нужно сделать это для каждого обновления». */
+if(load.changed)setTimeout(save,0);
 let histFilter='all';
 
 /* Блюда, переименованные в русские названия. Касса находит блюдо по имени
@@ -285,9 +287,9 @@ function renameDishes(d){
 function splitManti(d){
  const MANTI1='Манты (1 шт)';
  let mm=(d.menu||[]).filter(m=>m.n==='Манты');
- if(mm.length>1&&!d.menu.some(m=>m.n===MANTI1))mm.forEach(m=>{if(+m.p<15){m.n=MANTI1;splitManti.changed=true}});
+ if(mm.length>1&&!d.menu.some(m=>m.n===MANTI1))mm.forEach(m=>{if(+m.p<15)m.n=MANTI1});
  if(!(d.menu||[]).some(m=>m.n===MANTI1))return;   // в меню не разделили — чеки не трогаем
- let fix=x=>{if(x&&x.name==='Манты'&&+x.price>0&&+x.price<15){x.name=MANTI1;splitManti.changed=true}};
+ let fix=x=>{if(x&&x.name==='Манты'&&+x.price>0&&+x.price<15){x.name=MANTI1}};
  [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{},...(d.orders||[])].forEach(o=>(o.items||[]).forEach(fix));
  (d.waste||[]).forEach(fix);
 }
@@ -309,8 +311,8 @@ function addNewItems(d){
  return d;
 }
 function load(){
- let d=null;
- try{d=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){d=null}
+ let d=null,raw=null;
+ try{raw=localStorage.getItem(KEY);d=JSON.parse(raw||'null')}catch(e){d=null}
  if(!d)return{v:2,settings:{hall:6,street:7,footer:'Спасибо за визит! 谢谢惠顾!'},counter:1,menu:DEFAULT_MENU.slice(),orders:[],open:{},delivery:{},shifts:[],shiftStart:null,cash:[],waste:[],fixed:DEFAULT_FIXED.map(f=>({n:f.n,s:f.s,pay:f.pay})),fixedSkip:[],lastBackup:0};
  // миграция со старой версии (меню было массивом [название, цена])
  if(!d.v){
@@ -320,7 +322,10 @@ function load(){
  }
  d.settings=d.settings||{hall:6,street:7,footer:''};
  d.orders=d.orders||[];d.open=d.open||{};d.delivery=d.delivery||{};d.menu=d.menu||[];d.shifts=d.shifts||[];d.cash=d.cash||[];d.waste=d.waste||[];d.daylog=d.daylog||[];if(!d.fixed)d.fixed=DEFAULT_FIXED.map(f=>({n:f.n,s:f.s,pay:f.pay}));d.fixedSkip=d.fixedSkip||[];
- return addNewItems(renameDishes(d));
+ d=addNewItems(renameDishes(d));
+ // данные изменились при запуске — записать сразу (см. ниже, после let db=load())
+ try{load.changed=JSON.stringify(d)!==raw}catch(e){load.changed=true}
+ return d;
 }
 function save(){
  if(!storageOk)return;
