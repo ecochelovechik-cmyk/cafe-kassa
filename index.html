@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-18.1';
+const APP_VERSION='2026-12-18.2';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -216,12 +216,11 @@ let sync=loadSync(),syncBusy=false,syncAgain=false,syncTimer=null,syncPollTimer=
 const RENAMED={'Курутоби гушти':'Курутоб с мясом'};
 // новые позиции меню партиями — см. addNewItems(); тоже выше load()
 const NEW_ITEMS=[
- ['drinks-2026-12-13',[['Абрикосовый напиток',9,'Напитки',6],['Сок чёрной смородины',9,'Напитки',6],['Энергетик Горилла',18,'Напитки',13]]]
+ ['drinks-2026-12-13',[['Абрикосовый напиток',9,'Напитки'],['Сок чёрной смородины',9,'Напитки'],['Энергетик Горилла',18,'Напитки']]]
 ];
-// себестоимость партиями: ставится один раз и только если в кассе она пустая — введённое на месте не затираем
-const SET_COST=[
- ['cost-2026-12-13',{'Абрикосовый напиток':6,'Сок чёрной смородины':6,'Энергетик Горилла':13}]
-];
+// себестоимость партиями: ставится один раз и только если в кассе она пустая — введённое на месте не затираем.
+// Себестоимость в открытый код не кладём (Рашид 18.12.2026: «Себестоимость убери») — она хранится в кассе и в общей базе
+const SET_COST=[];
 const PAYS=['Наличные','Карта'];
 // Способы оплаты, которые нужно показывать в отчётах: те, что предлагаются сейчас,
 // плюс встречающиеся в старых чеках и операциях (WeChat Pay, Alipay).
@@ -239,7 +238,7 @@ const DEFAULT_MENU=[
  ['Кола 0.33',5,'Напитки'],['Пепси',5,'Напитки'],['Фанта',5,'Напитки'],
  ['Спрайт',5,'Напитки'],['Чай с лимоном',10,'Напитки'],['Кефир',8,'Напитки'],
  ['Вода без газа',2,'Напитки'],['Дайао',7,'Напитки'],
- ['Абрикосовый напиток',9,'Напитки','',6],['Сок чёрной смородины',9,'Напитки','',6],['Энергетик Горилла',18,'Напитки','',13],
+ ['Абрикосовый напиток',9,'Напитки'],['Сок чёрной смородины',9,'Напитки'],['Энергетик Горилла',18,'Напитки'],
  ['Курутоб',30,'Основные'],['Курутоб с мясом',45,'Основные']
 ].map(m=>({n:m[0],p:m[1],c:m[2],img:m[3]||'',...(m[4]?{k:m[4]}:{})}));
 
@@ -1049,7 +1048,16 @@ function renderBar(type,id){
 }
 // сколько этого блюда уже в заказе (складываем, даже если цена в меню менялась)
 function qtyOf(o,name){return (o&&o.items||[]).filter(x=>x.name===name).reduce((s,x)=>s+x.qty,0)}
-function outOfStock(n){alert('«'+n+'» закончилось.\n\nПополнить остаток: раздел «🍽️ Меню», кнопка 📦 у блюда.');}
+function outOfStock(n){
+ let i=db.menu.findIndex(m=>m.n===n);
+ if(i<0||!confirm('«'+n+'» закончилось.\n\nСварили или принесли ещё? Нажмите «ОК» и введите, сколько добавилось.'))return;
+ addStock(i,redrawView);
+}
+// перерисовать экран, на котором стоит продавец (после пополнения с экрана заказа)
+function redrawView(){
+ if(!curView)return renderMenu();
+ if(curView[0]==='order')orderScreen(curView[1],curView[2]);else show(curView[1]);
+}
 function decByName(type,id,mi){
  let o=getOrder(type,id),name=db.menu[mi].n;
  for(let i=o.items.length-1;i>=0;i--){
@@ -2704,6 +2712,14 @@ function renderMenu(){
  let cats=[...new Set(db.menu.map(m=>m.c||'Прочее'))].sort((a,b)=>catRank(a)-catRank(b));
  let miss=missingCost();
  let h='';
+ let tracked=db.menu.map((m,i)=>({m,i})).filter(x=>stockOf(x.m)!==null);
+ if(tracked.length){
+  h+='<div class="panel"><h2>📦 Остатки сейчас</h2><p class="small">Сварили или принесли ещё — нажмите «➕», касса прибавит к тому, что есть.</p>';
+  tracked.forEach(({m,i})=>{let f=freeQty(m.n);
+   h+=`<div class="row"><span><b>${esc(m.n)}</b><br><span class="small" style="color:${f>0?'#166534':'#dc2626'}">${f>0?'можно продать '+qtyText(f):'закончилось'}${reservedQty(m.n)?' · в заказах '+qtyText(reservedQty(m.n)):''}</span></span>`+
+      `<button class="primary" onclick="addStock(${i})">➕ пополнить</button></div>`});
+  h+='</div>';
+ }
  if(miss.can)h+=`<div class="warn">⚠️ В уже пробитых чеках у <b>${miss.can}</b> позиций себестоимость не проставлена — они были проданы до того, как вы её заполнили. Из-за этого прибыль за те дни завышена.<br><button class="primary" style="margin-top:8px" onclick="recalcCosts()">Проставить себестоимость в прошлых заказах</button></div>`;
  h+='<div class="panel"><h2>Управление меню</h2>'+
   '<label>Название блюда</label><input id="mn" placeholder="Например: Плов">'+
@@ -2713,7 +2729,7 @@ function renderMenu(){
   '<label>Категория</label><input id="mc" list="catlist" placeholder="Основные">'+
   '<datalist id="catlist">'+cats.map(c=>`<option value="${esc(c)}">`).join('')+'</datalist>'+
   '<button class="primary" onclick="addMenu()">Добавить в меню</button><hr>'+
-  '<p class="small muted">У каждого блюда ниже есть кнопка <b>📦</b> — это остаток: сколько порций есть сейчас. Когда порции кончатся, блюдо станет серым и его нельзя будет пробить. Пусто — остаток не считаем.<br><b>📝 состав</b> — что входит в блюдо: гость увидит это в меню, когда нажмёт на блюдо.</p>';
+  '<p class="small muted">У каждого блюда ниже есть кнопка <b>📦</b> — это остаток: сколько порций есть сейчас. <b>➕ пополнить</b> — прибавить к остатку (сварили ещё казан, принесли напитки). Когда порции кончатся, блюдо станет серым и его нельзя будет пробить. Пусто — остаток не считаем.<br><b>📝 состав</b> — что входит в блюдо: гость увидит это в меню, когда нажмёт на блюдо.</p>';
  cats.forEach(c=>{
   h+=`<h3>${esc(c)}</h3>`;
   db.menu.forEach((m,i)=>{
@@ -2724,6 +2740,7 @@ function renderMenu(){
       (ph?`<img class="mph" src="${ph}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;noph&quot;>🍽️</div>'">`:'<div class="noph">🍽️</div>')+
       `<span class="txt">${esc(m.n)} — <b class="price">${money(m.p)}</b><br><span class="small">${k?`себестоимость ${money(k)} · прибыль ${money(marg)} (${pct}%)`:'⚠️ себестоимость не указана'}</span>${stockOf(m)===null?'':`<br><span class="small" style="color:${freeQty(m.n)>0?'#166534':'#dc2626'}">📦 ${freeQty(m.n)>0?'осталось '+qtyText(freeQty(m.n)):'закончилось'}${reservedQty(m.n)?' · занято в заказах '+qtyText(reservedQty(m.n)):''}</span>`}${m.desc?`<br><span class="small muted">📝 ${esc(m.desc)}</span>`:''}</span>`+
       `<span class="actions"><button class="${stockOf(m)===null?'':'blue'}" onclick="setStock(${i})">📦 ${stockOf(m)===null?'остаток':qtyText(freeQty(m.n))}</button>`+
+      (stockOf(m)===null?'':`<button class="primary" onclick="addStock(${i})">➕ пополнить</button>`)+
       `<button class="${m.desc?'blue':''}" onclick="setDesc(${i})">📝 состав</button>`+
       `<button onclick="pickPhoto(${i})">📷</button>`+
       (m.img?`<button onclick="dropPhoto(${i})">✕ фото</button>`:'')+
@@ -2776,6 +2793,30 @@ function addMenu(){
  db.menu.push({n,p:+p,c,k:Math.max(0,+k||0),st:st===''?'':roundQty(st),img:''});save();renderMenu();
 }
 // остаток задаётся той же панелью, что и порции: без клавиатуры телефона
+/* Пополнение в течение дня (Рашид 18.12.2026: «чтобы можно было пополнять в течение дня»).
+   Не «поставить число», а ПРИБАВИТЬ к тому, что есть: сварили второй казан — +20, принесли напитки — +12.
+   Общая база складывает пополнения с продажами на втором телефоне, ничего не теряется. */
+// короткая всплывающая надпись внизу экрана на 2,5 с
+function toast(t){
+ let e=document.createElement('div');e.textContent=t;
+ e.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#166534;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:9999;max-width:90vw;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+ document.body.appendChild(e);setTimeout(()=>e.remove(),2500);
+}
+function addStock(i,after){
+ let m=db.menu[i];
+ if(!m)return;
+ if(stockOf(m)===null)return setStock(i);
+ let now=freeQty(m.n);
+ numPad({title:'➕ Пополнить остаток',name:m.n,value:0,unit:'шт',
+  quick:[1,5,10,20,50],decimals:1,maxWhole:4,round:roundQty,
+  hint:'Сейчас можно продать: '+qtyText(now)+'. Введите, сколько добавилось — касса прибавит.',
+  onOk:function(v){
+   v=roundQty(v);
+   if(v>0){m.st=roundQty((+m.st||0)+v);save()}
+   (after||renderMenu)();
+   if(v>0)toast('«'+m.n+'» +'+qtyText(v)+' → можно продать '+qtyText(freeQty(m.n)));
+  }});
+}
 function setStock(i){
  let m=db.menu[i], cur=stockOf(m);
  numPad({title:'Остаток',name:m.n,value:cur===null?0:cur,unit:'шт',
