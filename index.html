@@ -180,7 +180,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-19.3';
+const APP_VERSION='2026-12-19.4';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -3354,6 +3354,8 @@ function addMenu(){
  let n=document.getElementById('mn').value.trim(),p=document.getElementById('mp').value,c=document.getElementById('mc').value.trim()||'Прочее';
  let k=document.getElementById('mk').value;
  if(!n||p===''){alert('Заполните название и цену.');return}
+ // касса различает блюда по названию: два одинаковых сливаются в заказе (манты 37 и 7,5 ¥, 18.12.2026)
+ if(db.menu.some(m=>m.n===n)){alert('Блюдо «'+n+'» уже есть в меню.\n\nДайте другое название, например «'+n+' (1 шт)» или «'+n+' большой».');return}
  let st=document.getElementById('ms').value;
  db.menu.push({n,p:+p,c,k:Math.max(0,+k||0),st:st===''?'':roundQty(st),img:''});save();renderMenu();
 }
@@ -3410,6 +3412,7 @@ function editMenu(i){
  // название и категория — слова, их на системной клавиатуре; цены — своей панелью
  let n=prompt('Название',m.n);if(n===null)return;
  n=n.trim()||m.n;
+ if(n!==m.n&&db.menu.some(z=>z!==m&&z.n===n)){alert('Блюдо «'+n+'» уже есть в меню. Дайте другое название.');return}
  moneyPad('Цена продажи',n,m.p,[],'Шаг 1 из 3',function(p){
   moneyPad('Себестоимость',n,m.k||0,[],'Шаг 2 из 3 · во сколько блюдо обходится кафе',function(k){
    let c=prompt('Категория',m.c||'Прочее');if(c===null)return;
