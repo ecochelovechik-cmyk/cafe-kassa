@@ -343,6 +343,11 @@ def sync_get(rs, sv):
 MIN_SYNC_VER = '2026-12-20.2'
 
 
+def ver_tuple(v):
+    # '2026-12-20.10' > '2026-12-20.2': сравниваем числа, а не текст; нет версии — самая старая
+    return tuple(int(x) for x in re.findall(r'\d+', v or '')) or (0,)
+
+
 def sync_log_add(m, dev, ver, ua, ip, info):
     try:
         with DB_LOCK, DB:
@@ -984,7 +989,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path == '/api/sync' and method == 'POST':
                     body = self.read_json(LIMITS['syncBytes'])
                     info = sync_summary(body)
-                    if MIN_SYNC_VER and (not ver or ver < MIN_SYNC_VER):
+                    if MIN_SYNC_VER and ver_tuple(ver) < ver_tuple(MIN_SYNC_VER):
                         info['refused'] = 'old'
                         sync_log_add('post', dev, ver, ua, ip, info)
                         return self.bad('Касса устарела: «⚙️ Данные» → «🔄 Обновить приложение»', 426)
