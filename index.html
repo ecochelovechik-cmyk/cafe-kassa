@@ -180,7 +180,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-19.6';
+const APP_VERSION='2026-12-20.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -2609,7 +2609,7 @@ function renderReports(){
   h+='<div class="panel"><h3>Закрытые смены</h3>';
   [...db.shifts].reverse().slice(0,10).forEach(r=>{
    let diff=(r.fact===null||r.fact===undefined)?null:r.fact-r.must;
-   h+=`<div class="row"><span>Смена №${r.n} · ${new Date(r.to).toLocaleDateString('ru-RU')}<br><span class="small">${r.count} чек. · прибыль ${money(r.profit)}${diff?` · <b style="color:${diff<0?'#dc2626':'#92400e'}">${diff<0?'недостача':'излишек'} ${money(Math.abs(diff))}</b>`:''}</span></span><b>${money(r.sum)}</b></div>`;
+   h+=`<div class="row"><span>Смена №${r.n} · ${new Date(r.to).toLocaleDateString('ru-RU')}${r.autoNight?' · 🌙 закрылась сама':''}<br><span class="small">${r.count} чек. · прибыль ${money(r.profit)}${diff?` · <b style="color:${diff<0?'#dc2626':'#92400e'}">${diff<0?'недостача':'излишек'} ${money(Math.abs(diff))}</b>`:''}</span></span><b>${money(r.sum)}</b></div>`;
   });
   h+='</div>';
  }
@@ -3228,10 +3228,94 @@ function closeShift(){
  printShift(rec);
  show('reports');
 }
+/* Смена закрывается сама в полночь (Рашид 20.12.2026: «Всю смену»).
+   Смену руками не закрывали ни разу, и забытые столы висели сутками. Теперь, если к 00:00 смену не закрыли,
+   касса закрывает её сама: забытые столы — чеками «Наличные» с пометкой «забыт», отчёт смены без пересчёта денег.
+   Касса закрыта в полночь — то же при первом открытии после полуночи, время закрытия 23:59:59 прошлого дня,
+   чтобы деньги попали в свой день. Столы, открытые уже после полуночи, и доставки не трогаются.
+   С общей базой сначала сверяемся: если второй телефон уже закрыл смену, второй раз не закрываем. */
+function autoShiftCutoff(){let d=new Date();d.setHours(0,0,0,0);return d}
+function autoShiftNeeded(){
+ let cut=autoShiftCutoff();
+ if(db.shiftStart)return new Date(db.shiftStart)<cut;
+ // смену ещё ни разу не закрывали: закрываем, если с прошлых дней остались столы
+ return Object.values(db.open||{}).some(o=>(o.items||[]).length&&new Date(o.started||0)<cut);
+}
+function autoCloseShift(){
+ if(!autoShiftNeeded())return null;
+ let cut=autoShiftCutoff(), endT=new Date(cut.getTime()-1000);
+ let from=db.shiftStart?new Date(db.shiftStart):null;
+ if(!from){   // первая смена: с начала дня, когда открыли самый старый забытый стол
+  let old=Object.values(db.open||{}).filter(o=>(o.items||[]).length).map(o=>new Date(o.started||cut)).sort((a,b)=>a-b)[0]||new Date(cut.getTime()-864e5);
+  from=new Date(old);from.setHours(0,0,0,0);
+ }
+ let inR=t=>{let x=new Date(t);return x>=from&&x<cut};
+ // забытые столы — только открытые до полуночи
+ let auto=[];
+ Object.keys(db.open||{}).forEach(k=>{
+  let o=db.open[k];
+  if(new Date(o.started||0)>=cut)return;
+  if((o.items||[]).length){
+   let sub=total(o),disc=+o.discount||0;
+   let rec={num:db.counter++,type:'table',id:k,label:tableName(k),items:o.items,subtotal:sub,discount:disc,total:Math.max(0,sub-disc),
+    courier:0,pay:'Наличные',auto:true,time:endT.toISOString(),
+    // номер записи одинаковый на обоих телефонах: закрыли в одну секунду — общая база склеит, а не задвоит
+    uid:'night-'+cut.toISOString()+'-'+k};
+   db.orders.push(rec);stockApply(rec.items,-1);auto.push(rec);
+  }
+  delete db.open[k];
+ });
+ let list=liveOrders().filter(o=>inR(o.time));
+ let ops=(db.cash||[]).filter(o=>inR(o.time));
+ let sum=list.reduce((a,o)=>a+o.total,0);
+ let cour=list.reduce((a,o)=>a+(+o.courier||0),0);
+ let cost=list.reduce((a,o)=>a+orderCost(o),0);
+ let cash=list.filter(o=>o.pay==='Наличные').reduce((a,o)=>a+o.total,0);
+ let ex=ops.filter(o=>o.dir==='out'&&o.cat!=='Инкассация').reduce((a,o)=>a+o.sum,0);
+ let wc=(db.waste||[]).filter(o=>inR(o.time)).reduce((a,o)=>a+(+o.cost||0)*o.qty,0);
+ let bal={};
+ allPays().forEach(pm=>{
+  let sale=list.filter(o=>o.pay===pm).reduce((a,o)=>a+o.total,0);
+  let inn=ops.filter(o=>o.dir==='in'&&o.pay===pm).reduce((a,o)=>a+o.sum,0);
+  let out=ops.filter(o=>o.dir==='out'&&o.pay===pm).reduce((a,o)=>a+o.sum,0);
+  bal[pm]=sale+inn-out-(pm==='Наличные'?cour:0);
+ });
+ let rec={uid:'night-shift-'+cut.toISOString(),n:(db.shifts.length+1),from:from.toISOString(),to:endT.toISOString(),autoNight:true,
+  count:list.length,late:list.filter(o=>o.late).reduce((a,o)=>a+o.total,0),
+  auto:auto.map(o=>({label:o.label,total:o.total})),sum,cost,courier:cour,expenses:ex,waste:wc,profit:sum-cost-cour-ex-wc,cash,
+  must:bal['Наличные']||0,fact:null,
+  bal:allPays().map(pm=>[pm,bal[pm]]).filter(x=>x[1]),
+  ops:ops.map(o=>({dir:o.dir,cat:o.cat,sum:o.sum,pay:o.pay})),
+  pays:allPays().map(pm=>[pm,list.filter(o=>o.pay===pm).reduce((a,o)=>a+o.total,0)]).filter(x=>x[1])};
+ db.shifts.push(rec);
+ db.shiftStart=cut.toISOString();
+ kazanFact={};
+ save();
+ return rec;
+}
+function autoShiftRun(){
+ if(!autoShiftNeeded())return;
+ let go=function(){
+  let r=autoCloseShift();if(!r)return;
+  if(curView)liveRefresh();
+  let d=new Date(r.to).toLocaleDateString('ru-RU');
+  if(r.auto.length)alert('🌙 Смена за '+d+' закрыта автоматически в полночь.\n\nЗабытые столы закрыты как оплаченные наличными: '+
+   r.auto.map(a=>a.label+' '+money(a.total)).join(', ')+'.\n\nЕсли гость платил иначе или стол открыли по ошибке — «📋 История» → этот чек → «↩ Вернуть в работу» (и закрыть с нужной оплатой) или «✕ Аннулировать».\n'+
+   'Отчёт смены — «📊 Отчёты» → «Закрытые смены».');
+  else toast('🌙 Смена за '+d+' закрыта автоматически');
+ };
+ // общая база: сначала забрать изменения — вдруг второй телефон уже закрыл
+ if(syncOn())syncRun().then(go,go);else go();
+}
+function autoShiftStart(){
+ autoShiftRun();
+ setInterval(autoShiftRun,60000);   // касса открыта в полночь — закроется в первую минуту нового дня
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')autoShiftRun()});
+}
 function printShift(r){
  let f=new Date(r.from),t=new Date(r.to);
  let h='<div class="c big">Центр плова</div><div class="c">ОТЧЁТ О СМЕНЕ №'+r.n+'</div><hr>'+
-  `<div>Открыта: ${f.toLocaleString('ru-RU')}</div><div>Закрыта: ${t.toLocaleString('ru-RU')}</div><hr>`+
+  `<div>Открыта: ${f.toLocaleString('ru-RU')}</div><div>Закрыта: ${t.toLocaleString('ru-RU')}${r.autoNight?' (сама, в полночь)':''}</div><hr>`+
   `<div class="r"><span>Чеков</span><span>${r.count}</span></div>`+
   `<div class="r"><span>Выручка</span><span>${money(r.sum)}</span></div>`;
  r.pays.forEach(([pm,v])=>h+=`<div class="r"><span>  ${pm}</span><span>${money(v)}</span></div>`);
@@ -3870,6 +3954,7 @@ document.getElementById('clock').textContent=new Date().toLocaleTimeString('ru-R
 applyFixed();
 show('tables');
 startPolling();
+autoShiftStart();
 </script>
 <script>
 // офлайн-режим: приложение открывается без интернета
