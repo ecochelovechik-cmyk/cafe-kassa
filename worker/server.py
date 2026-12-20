@@ -77,6 +77,15 @@ CREATE TABLE IF NOT EXISTS sync_rec (
   seq  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sync_rec_seq ON sync_rec(seq);
+CREATE TABLE IF NOT EXISTS sync_log (
+  ts   INTEGER NOT NULL,
+  m    TEXT    NOT NULL,
+  dev  TEXT,
+  ver  TEXT,
+  ua   TEXT,
+  ip   TEXT,
+  info TEXT
+);
 CREATE TABLE IF NOT EXISTS menu (
   id   INTEGER PRIMARY KEY CHECK (id = 1),
   data TEXT    NOT NULL,
@@ -325,6 +334,39 @@ def sync_get(rs, sv):
            'state': (json.loads(st[0]) if st and ver != sv else None),
            'recs': [{'uid': r[0], 'k': r[1], 'd': (json.loads(r[2]) if r[2] else None), 'u': r[3], 'del': r[4]}
                     for r in rows]}
+    return out
+
+
+# Журнал общей базы (20.12.2026): какая копия кассы (dev — номер устройства, ver — версия кассы) что прислала.
+# Повод: правки «откатывались» — старая копия кассы перебивала новую. Храним последние 5000 строк.
+# Касса старше MIN_SYNC_VER писать в общую базу не может (читать — может): старое не вернётся.
+MIN_SYNC_VER = '2026-12-20.2'
+
+
+def sync_log_add(m, dev, ver, ua, ip, info):
+    try:
+        with DB_LOCK, DB:
+            DB.execute('INSERT INTO sync_log (ts, m, dev, ver, ua, ip, info) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                       (now_ms(), m, dev, ver, ua, ip, json.dumps(info, ensure_ascii=False)[:4000]))
+            n = DB.execute('SELECT COUNT(*) FROM sync_log').fetchone()[0]
+            if n > 5500:
+                DB.execute('DELETE FROM sync_log WHERE rowid IN (SELECT rowid FROM sync_log ORDER BY ts LIMIT ?)', (n - 5000,))
+    except Exception:
+        pass
+
+
+def sync_summary(body):
+    body = body or {}
+    recs = body.get('recs') or []
+    st = body.get('state')
+    out = {'recs': len(recs) if isinstance(recs, list) else 0,
+           'uids': [str((r or {}).get('uid'))[:40] for r in (recs if isinstance(recs, list) else [])[:6]]}
+    if isinstance(st, dict):
+        menu = st.get('menu') or []
+        out['state'] = {'sv': body.get('sv'),
+                        'open': sorted((st.get('open') or {}).keys()),
+                        'manty': [m.get('n') for m in menu if isinstance(m, dict) and 'Мант' in str(m.get('n'))],
+                        'shiftStart': st.get('shiftStart')}
     return out
 
 
@@ -852,7 +894,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type,X-Kassa-Key')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type,X-Kassa-Key,X-Ver,X-Dev')
         self.send_header('Access-Control-Max-Age', '86400')
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')
@@ -884,7 +926,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type,X-Kassa-Key')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type,X-Kassa-Key,X-Ver,X-Dev')
         self.send_header('Access-Control-Max-Age', '86400')
         self.send_header('Content-Length', '0')
         self.end_headers()
@@ -923,6 +965,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'ok': True, 'key': b64u(pub_raw(VAPID[0]))})
                 if path == '/api/push/sub' and method == 'POST':
                     return self.send(push_subscribe(self.read_json()))
+                if path == '/api/sync':
+                    dev = clamp_str(self.headers.get('X-Dev') or '', 40)
+                    ver = clamp_str(self.headers.get('X-Ver') or '', 20)
+                    ua = clamp_str(self.headers.get('User-Agent') or '', 160)
+                    ip = clamp_str((self.headers.get('X-Forwarded-For') or '').split(',')[0].strip(), 60)
                 if path == '/api/sync' and method == 'GET':
                     q = urllib.parse.parse_qs(self.path.split('?', 1)[1] if '?' in self.path else '')
                     def num(k):
@@ -930,9 +977,21 @@ class Handler(BaseHTTPRequestHandler):
                             return int((q.get(k) or ['0'])[0])
                         except ValueError:
                             return 0
-                    return self.send(sync_get(num('rs'), num('sv')))
+                    res = sync_get(num('rs'), num('sv'))
+                    sync_log_add('get', dev, ver, ua, ip, {'rs': num('rs'), 'sv': num('sv'), 'got': len(res.get('recs') or []),
+                                                          'state': res.get('state') is not None})
+                    return self.send(res)
                 if path == '/api/sync' and method == 'POST':
-                    return self.send(sync_post(self.read_json(LIMITS['syncBytes'])))
+                    body = self.read_json(LIMITS['syncBytes'])
+                    info = sync_summary(body)
+                    if MIN_SYNC_VER and (not ver or ver < MIN_SYNC_VER):
+                        info['refused'] = 'old'
+                        sync_log_add('post', dev, ver, ua, ip, info)
+                        return self.bad('Касса устарела: «⚙️ Данные» → «🔄 Обновить приложение»', 426)
+                    res = sync_post(body)
+                    info['res'] = {k: res.get(k) for k in ('applied', 'conflict', 'sv')}
+                    sync_log_add('post', dev, ver, ua, ip, info)
+                    return self.send(res)
                 if path == '/api/web/list' and method == 'GET':
                     return self.send(web_list())
                 if path == '/api/web/set' and method == 'POST':

@@ -180,7 +180,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-20.1';
+const APP_VERSION='2026-12-20.2';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -263,7 +263,7 @@ let db=load();
    добавится потом в load) сразу записывается и уходит в общую базу. Иначе она живёт только в памяти до первого
    действия, а сайт после выкладки ~10 мин отдаёт то старую, то новую копию — и старая показывает прежние данные
    (так было с «Манты (1 шт)», 18.12.2026). Рашид: «нужно сделать это для каждого обновления». */
-if(load.changed)setTimeout(save,0);
+setTimeout(function(){if(repairData()||load.changed)save()},0);
 let histFilter='all';
 
 /* Блюда, переименованные в русские названия. Касса находит блюдо по имени
@@ -279,6 +279,45 @@ function renameDishes(d){
  splitManti(d);
  return d;
 }
+/* Починка данных — при запуске и после КАЖДОЙ сверки с общей базой (Рашид 20.12.2026: «чтобы старое не
+   возвращалось»). Повод: из общей базы приходили старые данные — закрытый стол «оживал», манты снова
+   двоились, ночной чек стола 7 лёг на телефон три раза (курутоб 44 вместо 18).
+   1) повторы одной записи (один uid) — оставляем одну; лишний чек возвращает порции на остаток;
+   2) стол или доставка, по которым уже есть чек новее их открытия, — призрак: убираем;
+   3) правки из обновлений (переименования, манты) — заново, ко всему, что пришло с сервера.
+   Возвращает true, если что-то поправили. */
+function repairData(){
+ let fixed=false;
+ Object.values(REC_KINDS).forEach(f=>{
+  let seen=new Set(),keep=[];
+  (db[f]||[]).forEach(r=>{
+   if(r&&r.uid&&seen.has(r.uid)){
+    fixed=true;
+    if(f==='orders'&&!r.void)stockApply(r.items,+1);   // этот повтор при создании списал порции ещё раз
+    return;
+   }
+   if(r&&r.uid)seen.add(r.uid);
+   keep.push(r);
+  });
+  if(keep.length!==(db[f]||[]).length)db[f]=keep;
+ });
+ // закрытый стол не оживает: есть чек этого стола не раньше его открытия — значит, стол уже закрыт
+ let closedAt={};
+ liveOrders().forEach(o=>{
+  let k=o.type+'|'+o.id,t=new Date(o.time).getTime()||0;
+  if(!closedAt[k]||t>closedAt[k])closedAt[k]=t;
+ });
+ [['open','table'],['delivery','delivery']].forEach(([f,type])=>{
+  Object.keys(db[f]||{}).forEach(k=>{
+   let o=db[f][k],st=new Date(o.started||0).getTime()||0,c=closedAt[type+'|'+k];
+   if(c&&st&&c-st>=60000){delete db[f][k];fixed=true}   // минута запаса: часы двух телефонов чуть расходятся
+  });
+ });
+ let before=JSON.stringify(db.menu)+JSON.stringify((db.orders||[]).length);
+ renameDishes(db);
+ if(JSON.stringify(db.menu)+JSON.stringify((db.orders||[]).length)!==before)fixed=true;
+ return fixed;
+}
 /* Двое «Манты» (37 ¥ порция и 7,5 ¥ штука) — гость в приложении их не различал.
    Рашид 18.12.2026: маленькие — «Манты (1 шт)». Порция осталась «Манты».
    Различаем по цене: штучные дешевле 15 ¥. В меню — только если «Манты» две, в чеках — по цене строки.
@@ -288,6 +327,8 @@ function splitManti(d){
  const MANTI1='Манты (1 шт)';
  let mm=(d.menu||[]).filter(m=>m.n==='Манты');
  if(mm.length>1&&!d.menu.some(m=>m.n===MANTI1))mm.forEach(m=>{if(+m.p<15)m.n=MANTI1});
+ // из общей базы вернулись старые штучные «Манты» рядом с «Манты (1 шт)» — это призрак, убрать
+ else if(d.menu.some(m=>m.n===MANTI1)&&mm.some(m=>+m.p<15))d.menu=d.menu.filter(m=>!(m.n==='Манты'&&+m.p<15));
  if(!(d.menu||[]).some(m=>m.n===MANTI1))return;   // в меню не разделили — чеки не трогаем
  let fix=x=>{if(x&&x.name==='Манты'&&+x.price>0&&+x.price<15){x.name=MANTI1}};
  [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{},...(d.orders||[])].forEach(o=>(o.items||[]).forEach(fix));
@@ -528,6 +569,7 @@ function mergeRemoteState(remote,ver){
  if(!sync.base)joinState(remote);
  else applyState(tidyState(merge3(sync.base,stateOf(db),remote,'')));
  sync.base=JSON.parse(JSON.stringify(remote));sync.sv=ver;
+ repairData();   // пришедшее с сервера — через ту же починку: старое не возвращается
 }
 function recTime(r){return new Date(r.time||r.to||0).getTime()||0}
 function applyRecs(list){
@@ -588,7 +630,7 @@ async function syncPull(){
   sync.rs=r.rs;
   if(!r.more)break;
  }
- if(changed){fixNums();saveQuiet();saveSync()}
+ if(changed){repairData();fixNums();saveQuiet();saveSync()}
  return changed;
 }
 async function syncPush(){
@@ -665,6 +707,7 @@ function paintSync(){syncSay(syncStatusText())}
 // на экране «Столы»: долго нет связи — предупредить
 function syncWarning(){
  if(!syncOn()||!sync.err)return '';
+ if(/устарела/.test(sync.err))return '<div class="warn" style="background:#fee2e2;color:#991b1b">⚠️ Эта касса устарела — общая база её изменения не принимает. Откройте «⚙️ Данные» → «🔄 Обновить приложение».</div>';
  let mins=sync.last?Math.floor((Date.now()-sync.last)/60000):99;
  if(mins<2)return '';
  return `<div class="warn">📡 Общая база: нет связи ${mins<99?mins+' мин':''}. Касса работает, второй телефон пока не видит новые изменения.</div>`;
@@ -716,9 +759,14 @@ const SRV_DEFAULT='https://plov.sledopyt.uz';
 function srv(){let a=(db.settings.api||'').trim();if(!a||/workers\.dev/.test(a))a=SRV_DEFAULT;return a.replace(/\/+$/,'')}
 function srvKey(){return db.settings.apiKey||''}
 function srvOn(){return !!(srv()&&srvKey())}
+// номер этой копии кассы: сервер пишет в журнал, какая копия что прислала (Safari и «Домой» — разные копии)
+function devId(){
+ let v='';try{v=localStorage.getItem('pilaf_dev')||'';if(!v){v='d'+Math.random().toString(36).slice(2,10);localStorage.setItem('pilaf_dev',v)}}catch(e){}
+ return v;
+}
 function api(path,opts){
  opts=opts||{};
- opts.headers=Object.assign({'Content-Type':'application/json;charset=utf-8','X-Kassa-Key':srvKey()},opts.headers||{});
+ opts.headers=Object.assign({'Content-Type':'application/json;charset=utf-8','X-Kassa-Key':srvKey(),'X-Ver':APP_VERSION,'X-Dev':devId()},opts.headers||{});
  let c=typeof AbortController==='function'?new AbortController():null;
  if(c){opts.signal=c.signal;setTimeout(()=>c.abort(),12000)}
  return fetch(srv()+path,opts).then(r=>r.json());
@@ -3255,6 +3303,7 @@ function autoCloseShift(){
  Object.keys(db.open||{}).forEach(k=>{
   let o=db.open[k];
   if(new Date(o.started||0)>=cut)return;
+  if(db.orders.some(x=>x.uid==='night-'+cut.toISOString()+'-'+k)){delete db.open[k];return}   // уже закрыт — не второй чек
   if((o.items||[]).length){
    let sub=total(o),disc=+o.discount||0;
    let rec={num:db.counter++,type:'table',id:k,label:tableName(k),items:o.items,subtotal:sub,discount:disc,total:Math.max(0,sub-disc),
@@ -3287,7 +3336,7 @@ function autoCloseShift(){
   bal:allPays().map(pm=>[pm,bal[pm]]).filter(x=>x[1]),
   ops:ops.map(o=>({dir:o.dir,cat:o.cat,sum:o.sum,pay:o.pay})),
   pays:allPays().map(pm=>[pm,list.filter(o=>o.pay===pm).reduce((a,o)=>a+o.total,0)]).filter(x=>x[1])};
- db.shifts.push(rec);
+ if(!db.shifts.some(x=>x.uid===rec.uid))db.shifts.push(rec);
  db.shiftStart=cut.toISOString();
  kazanFact={};
  save();
