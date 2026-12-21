@@ -93,6 +93,20 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
 .padin{cursor:pointer;caret-color:transparent;font-weight:600}
 .padin:focus{outline:2px solid #16a34a}
 /* низкие экраны (старый iPhone SE): ужимаем, чтобы «Готово» не уехало за край */
+/* Телефон официанта: блюда по три в строку (Рашид 21.12.2026: «слишком долго вниз листать») */
+@media (max-width:560px){
+ .wrap{padding-left:10px;padding-right:10px}
+ .panel{padding:12px 10px}
+ .dgrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .dgrid .card.item{padding:6px;min-height:0;border-radius:11px}
+ .dgrid .card.has{padding:5px 5px 31px}
+ .dgrid .ph{height:58px;margin-bottom:4px;border-radius:7px}
+ .dgrid .card b{font-size:13px;line-height:1.2;margin-bottom:2px;overflow-wrap:anywhere;hyphens:auto}
+ .dgrid .price{font-size:13px}
+ .dgrid .card .left{font-size:11px;margin-top:1px}
+ .dgrid .cnt{top:4px;right:4px;min-width:26px;height:26px;line-height:26px;font-size:14px;padding:0 6px}
+ .dgrid .minus{bottom:4px;right:4px;width:34px;height:26px;line-height:26px;font-size:19px}
+}
 @media (max-height:640px){
  .npad .ph{display:none}
  .npad .pv{font-size:27px;margin-top:6px}
@@ -180,7 +194,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-20.2';
+const APP_VERSION='2026-12-21.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -1334,7 +1348,7 @@ function orderScreen(type,id){
  let o=getOrder(type,id);if(!o)return show(type==='table'?'tables':'delivery');
  setSection(type==='table'?'tables':'delivery');
  let title=type==='table'?tableName(id):(o.label||'Доставка '+id);
- let h=`<div class="panel"><h2>${esc(title)} <span class="small">${since(o.started)}</span></h2><div class="grid">`;
+ let h=`<div class="panel"><h2>${esc(title)} <span class="small">${since(o.started)}</span></h2><div class="grid dgrid">`;
  menuInOrder().forEach(({m,i})=>{
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
   let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
@@ -1487,7 +1501,7 @@ function quickScreen(){
   '<p class="small muted">Без стола: нажмите блюда, потом способ оплаты внизу — чек готов.</p>'+
   '<div class="actions" style="margin-bottom:10px"><button onclick="platScreen()">🛵 Продано на площадке (Meituan, Ele.me…)</button></div>';
  if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
- h+='<div class="grid">';
+ h+='<div class="grid dgrid">';
  menuInOrder().forEach(({m,i})=>{
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
   let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
@@ -1812,7 +1826,7 @@ function cookLeftovers(){
 /* --- площадки: продано через Meituan / Ele.me / JD / Douyin (денег в кассу нет, остаток уменьшается) --- */
 function platScreen(){
  setSection('quick');
- let h='<div class="panel"><h2>🛵 Продано на площадке</h2><p class="small muted">Заказы Meituan, Ele.me, JD, Douyin: нажмите блюдо и сколько порций. Деньги в кассу не идут — нужно, чтобы касса знала, сколько всего продано, и правильно советовала, сколько варить.</p><div class="grid">';
+ let h='<div class="panel"><h2>🛵 Продано на площадке</h2><p class="small muted">Заказы Meituan, Ele.me, JD, Douyin: нажмите блюдо и сколько порций. Деньги в кассу не идут — нужно, чтобы касса знала, сколько всего продано, и правильно советовала, сколько варить.</p><div class="grid dgrid">';
  menuInOrder().forEach(({m,i})=>{
   let t=dayLog(m.n,dayKey(),'plat').reduce((s,r)=>s+r.qty,0);
   h+=`<div class="card item ${t?'has':''}" onclick="platAdd(${i})">${t?`<span class="cnt">${qtyText(t)}</span>`:''}<b>${esc(m.n)}</b>`+
