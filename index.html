@@ -194,7 +194,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-21.1';
+const APP_VERSION='2026-12-21.2';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -1826,7 +1826,10 @@ function cookLeftovers(){
 /* --- площадки: продано через Meituan / Ele.me / JD / Douyin (денег в кассу нет, остаток уменьшается) --- */
 function platScreen(){
  setSection('quick');
- let h='<div class="panel"><h2>🛵 Продано на площадке</h2><p class="small muted">Заказы Meituan, Ele.me, JD, Douyin: нажмите блюдо и сколько порций. Деньги в кассу не идут — нужно, чтобы касса знала, сколько всего продано, и правильно советовала, сколько варить.</p><div class="grid dgrid">';
+ let h='<div class="panel"><h2>🛵 Продано на площадке</h2><p class="small muted">Заказы Meituan, Ele.me, JD, Douyin: нажмите блюдо и сколько порций. Деньги в кассу не идут — нужно, чтобы касса знала, сколько всего продано, и правильно советовала, сколько варить.</p>'+
+  '<div class="actions" style="margin-bottom:10px"><button class="primary" onclick="rcptPick()">📷 Чек по фото — касса сама найдёт блюда</button></div>'+
+  '<input type="file" id="rcptFile" accept="image/*" style="display:none" onchange="rcptFile(this)">'+
+  '<div class="grid dgrid">';
  menuInOrder().forEach(({m,i})=>{
   let t=dayLog(m.n,dayKey(),'plat').reduce((s,r)=>s+r.qty,0);
   h+=`<div class="card item ${t?'has':''}" onclick="platAdd(${i})">${t?`<span class="cnt">${qtyText(t)}</span>`:''}<b>${esc(m.n)}</b>`+
@@ -1834,7 +1837,7 @@ function platScreen(){
  });
  h+='</div><div class="actions" style="margin-top:12px"><button onclick="quickScreen()">← Назад</button></div></div>';
  let today=dayLog(null,dayKey(),'plat');
- if(today.length)h+='<div class="panel"><h3>Сегодня на площадках</h3>'+today.map((r,k)=>`<div class="row"><span>${esc(r.dish)} × ${qtyText(r.qty)} <span class="small">${new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><button class="danger" onclick="platDel('${esc(r.uid||'')}')">✕</button></div>`).join('')+'</div>';
+ if(today.length)h+='<div class="panel"><h3>Сегодня на площадках</h3>'+today.map((r,k)=>`<div class="row"><span>${esc(r.dish)} × ${qtyText(r.qty)} <span class="small">${r.src?esc(PLAT_NAMES[r.src]||'')+(r.seq?' #'+esc(r.seq):'')+' · ':''}${new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><button class="danger" onclick="platDel('${esc(r.uid||'')}')">✕</button></div>`).join('')+'</div>';
  document.getElementById('quick').innerHTML=h;
  padUnderBar();
 }
@@ -1857,6 +1860,141 @@ function platDel(uid){
  stockApply([{name:r.dish,qty:r.qty}],1);
  save();platScreen();
 }
+
+/* --- фото чека площадки: сервер распознаёт блюда, официант проверяет и вносит (Рашид 21.12.2026) ---
+   Соответствия «китайское название → наше блюдо» берутся из уже внесённых чеков (поле raw в записях площадок):
+   выбрал один раз — дальше касса подставит сама, на обоих телефонах. */
+const PLAT_NAMES={meituan:'Meituan',eleme:'Ele.me',jd:'JD',douyin:'Douyin',other:'Площадка'};
+let rcpt=null;
+function rcptAliases(){
+ let a={};
+ dayLog(null,null,'plat').forEach(r=>{if(r.raw&&r.dish&&menuByName(r.dish))a[r.raw]=r.dish});
+ return a;
+}
+function rcptPick(){
+ if(!srvOn()){alert('Для фото чека нужна связь с сервером.\n\nОткройте «⚙️ Данные» и введите ключ кассы.');return}
+ let f=document.getElementById('rcptFile');if(f){f.value='';f.click()}
+}
+// фото с телефона — 3–8 МБ; на сервер уходит уменьшенная копия ~1600 px (200–500 КБ)
+function rcptShrink(file){
+ return new Promise((ok,bad)=>{
+  let url=URL.createObjectURL(file),img=new Image();
+  img.onload=function(){
+   let k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)),
+       w=Math.max(1,Math.round(img.naturalWidth*k)),h=Math.max(1,Math.round(img.naturalHeight*k)),
+       c=document.createElement('canvas');
+   c.width=w;c.height=h;
+   let g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);
+   URL.revokeObjectURL(url);
+   let q=0.85,d=c.toDataURL('image/jpeg',q);
+   while(d.length>1900000&&q>0.4){q-=0.15;d=c.toDataURL('image/jpeg',q)}
+   ok(d);
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);bad(new Error('Не удалось открыть фото'))};
+  img.src=url;
+ });
+}
+function rcptBox(html){
+ let b=document.getElementById('rcptbox');
+ if(!b){b=document.createElement('div');b.id='rcptbox';b.className='cookbox';document.body.appendChild(b)}
+ b.innerHTML='<div class="ccard" onclick="event.stopPropagation()">'+html+'</div>';
+ return b;
+}
+function rcptClose(){
+ if(rcpt&&rcpt.ctl)try{rcpt.ctl.abort()}catch(e){}
+ rcpt=null;let b=document.getElementById('rcptbox');if(b)b.remove();
+}
+async function rcptFile(inp){
+ let file=inp.files&&inp.files[0];if(!file)return;
+ rcpt={ctl:typeof AbortController==='function'?new AbortController():null};
+ rcptBox('<h2>📷 Читаю чек…</h2><p class="small">Обычно 5–20 секунд. Можно закрыть — ничего не внесётся.</p>'+
+  '<div class="actions" style="margin-top:12px"><button onclick="rcptClose()">Отмена</button></div>');
+ let my=rcpt,r;
+ try{
+  let img=await rcptShrink(file);
+  if(rcpt!==my)return;
+  let opts={method:'POST',headers:{'Content-Type':'application/json;charset=utf-8','X-Kassa-Key':srvKey(),'X-Ver':APP_VERSION,'X-Dev':devId()},
+   body:JSON.stringify({img,menu:db.menu.map(m=>m.n),aliases:rcptAliases()})};
+  if(my.ctl){opts.signal=my.ctl.signal;setTimeout(()=>{try{my.ctl.abort()}catch(e){}},110000)}
+  r=await fetch(srv()+'/api/receipt',opts).then(x=>x.json());
+ }catch(e){
+  if(rcpt!==my)return;
+  return rcptFail(e&&e.name==='AbortError'?'Сервер долго не отвечает.':(e&&e.message)||'Нет связи с сервером.');
+ }
+ if(rcpt!==my)return;
+ if(!r||!r.ok)return rcptFail((r&&r.error)||'Сервер не ответил.');
+ if(r.not_receipt||!r.items.length)return rcptFail('На фото не нашёл блюд заказа.'+(r.note?' '+r.note:''));
+ let al=rcptAliases();
+ my.res=r;
+ my.rows=r.items.map(x=>({raw:x.raw,qty:x.qty,price:x.price,dish:al[x.raw]||x.dish||''}));
+ rcptShow();
+}
+function rcptFail(msg){
+ rcptBox('<h2>📷 Чек не прочитан</h2><p>'+esc(msg)+'</p><p class="small muted">Сфотографируйте ещё раз ровно и при свете или внесите блюда кнопками.</p>'+
+  '<div class="actions" style="margin-top:12px"><button onclick="rcptClose()">Закрыть</button><button class="primary" onclick="rcptClose();rcptPick()">📷 Снять ещё раз</button></div>');
+}
+// уже внесён ли этот заказ: по номеру заказа, иначе по номеру за день на той же площадке сегодня
+function rcptDup(r){
+ return dayLog(null,null,'plat').find(x=>(r.order_no&&x.ord===r.order_no)||
+  (!r.order_no&&r.seq&&x.seq===r.seq&&x.src===r.platform&&x.day===dayKey()));
+}
+function rcptShow(){
+ if(!rcpt||!rcpt.res)return;
+ let r=rcpt.res,dup=rcptDup(r),opts=menuInOrder().map(({m})=>m.n);
+ let h=`<h2>📷 ${esc(PLAT_NAMES[r.platform]||'Площадка')}${r.seq?' #'+esc(r.seq):''}</h2>`+
+  (r.order_no?`<p class="small muted">Заказ ${esc(r.order_no)}</p>`:'')+
+  (dup?`<div class="warn" style="background:#fee2e2;color:#991b1b">⚠️ Этот заказ уже внесён в ${new Date(dup.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}. Второй раз вносить не нужно.</div>`:'')+
+  '<p class="small">Проверьте блюда и количество. В кассу деньги не идут — уменьшится остаток.</p>';
+ rcpt.rows.forEach((x,k)=>{
+  h+=`<div class="crow"><div class="small muted">${esc(x.raw)}${x.price?' · '+x.price+' ¥':''}</div>`+
+   `<div style="display:flex;gap:8px;align-items:center;margin-top:6px">`+
+   `<select style="flex:1;min-width:0" onchange="rcptSet(${k},this.value)">`+
+   `<option value=""${x.dish===''?' selected':''}>— выберите блюдо —</option>`+
+   opts.map(n=>`<option value="${esc(n)}"${x.dish===n?' selected':''}>${esc(n)}</option>`).join('')+
+   `<option value="-"${x.dish==='-'?' selected':''}>✕ не учитывать</option></select>`+
+   `<button onclick="rcptQty(${k},-1)" aria-label="меньше">−</button><b style="min-width:30px;text-align:center">${qtyText(x.qty)}</b>`+
+   `<button onclick="rcptQty(${k},1)" aria-label="больше">+</button></div></div>`;
+ });
+ let left=rcpt.rows.filter(x=>!x.dish).length,
+     n=rcpt.rows.filter(x=>x.dish&&x.dish!=='-').reduce((s,x)=>s+x.qty,0);
+ if(r.total)h+=`<p class="small">Сумма по чеку: <b>${r.total} ¥</b> (для отчёта площадок)</p>`;
+ h+='<div class="actions" style="margin-top:12px"><button onclick="rcptClose()">Отмена</button>'+
+  (left?`<button disabled>Выберите блюдо: ${left}</button>`:
+   `<button class="primary" id="rcptOk" onclick="rcptSave()">${dup?'Всё равно внести':'✅ Внести'} ${qtyText(n)} порц.</button>`)+'</div>';
+ rcptBox(h);
+}
+function rcptSet(k,v){if(rcpt&&rcpt.rows[k]){rcpt.rows[k].dish=v;rcptShow()}}
+function rcptQty(k,d){
+ let x=rcpt&&rcpt.rows[k];if(!x)return;
+ x.qty=Math.max(0,Math.min(99,roundQty(x.qty+d)));
+ if(!x.qty)rcpt.rows.splice(k,1);
+ if(!rcpt.rows.length)return rcptClose();
+ rcptShow();
+}
+function rcptSave(){
+ if(!rcpt||!rcpt.res)return;
+ let r=rcpt.res,rows=rcpt.rows.filter(x=>x.dish&&x.dish!=='-'&&x.qty>0&&menuByName(x.dish));
+ if(rcpt.rows.some(x=>!x.dish))return;
+ let first=true,t=0;
+ rows.forEach(x=>{
+  let extra={src:r.platform,raw:x.raw};
+  if(r.order_no)extra.ord=r.order_no;
+  if(r.seq)extra.seq=r.seq;
+  if(first&&r.total)extra.sum=r.total;
+  first=false;
+  logDay(x.dish,'plat',x.qty,extra);
+  stockApply([{name:x.dish,qty:x.qty}],-1);
+  t+=x.qty;
+ });
+ rcptClose();
+ save();platScreen();
+ toast(rows.length?(PLAT_NAMES[r.platform]||'Площадка')+(r.seq?' #'+r.seq:'')+': внесено '+qtyText(t)+' порц.':'Ничего не внесено');
+}
+document.addEventListener('keydown',e=>{
+ if(!document.getElementById('rcptbox')||padState)return;
+ if(e.key==='Escape'){e.preventDefault();rcptClose()}
+ else if(e.key==='Enter'&&e.target.tagName!=='SELECT'){let b=document.getElementById('rcptOk');if(b){e.preventDefault();b.click()}}
+});
 
 /* --- днём: нужен ли второй казан (на экране «Столы») --- */
 function secondKazanHints(){

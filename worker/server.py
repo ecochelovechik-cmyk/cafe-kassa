@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY,
   v TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS receipt_log (   -- распознавания фото чеков площадок: сколько стоили, удачно ли
+  ts INTEGER NOT NULL, ms INTEGER, model TEXT, inp INTEGER, out INTEGER, usd REAL, ok INTEGER, info TEXT
+);
 """
 
 KASSA_KEY = os.environ.get('KASSA_KEY', '')
@@ -878,13 +881,192 @@ def web_trust(body):
     return {'ok': True, 'trust': g['trust']}
 
 
+# --- фото чека площадки (Meituan, Ele.me, JD, Douyin): распознаёт Claude, официант проверяет и подтверждает ---
+# Рашид 21.12.2026: «как получить автоматом заказы с Meituan… чтобы не вручную». Открытой выгрузки заказов
+# для одного кафе у Meituan нет, принтер текст заказов не отдаёт — поэтому фото чека.
+# Ключ — переменная окружения ANTHROPIC_API_KEY (тот же файл /etc/plov-kassa.env). Нет ключа или библиотеки — 501.
+try:
+    import anthropic
+    AI_OK = True
+except ImportError:
+    AI_OK = False
+
+RECEIPT = {
+    'model': os.environ.get('RECEIPT_MODEL', 'claude-opus-5-5'),
+    'imgBytes': 1_600_000,   # касса сжимает фото до ~1600 px, обычно 200–500 КБ
+    'perHour': 60,           # защита от случайного цикла: не больше 60 распознаваний в час
+    'menuMax': 200,
+}
+# цена за 1 млн токенов, $: вход / выход — для журнала расходов
+RECEIPT_PRICE = {'claude-opus-5-5': (4.0, 20.0), 'claude-sonnet-5-5': (2.0, 10.0), 'claude-haiku-5-5': (0.1, 0.5)}
+RECEIPT_TIMES = []
+RECEIPT_LOCK = threading.Lock()
+
+RECEIPT_PROMPT = """На фото — заказ кафе «Центр плова» (Цзиньхуа, Китай) с площадки доставки: напечатанный чек \
+облачного принтера или экран приложения Meituan (美团), Ele.me (饿了么), JD (京东) или Douyin (抖音).
+
+Нужно для учёта: какие блюда кафе ушли в этом заказе и сколько порций.
+
+- items — каждая позиция заказа: raw — название как напечатано (с размером/вариантом, если есть), qty — количество \
+(×2, x2, 2份 → 2), price — цена позиции из чека (0, если не видно).
+- dish — блюдо из меню кафе (список ниже), которому соответствует позиция. Сопоставляй по смыслу: \
+手抓饭/抓饭/羊肉抓饭 — плов, 馕 — лепёшка, 烤包子 — самса и т. п. Если не уверен — пустая строка, официант выберет сам.
+- Набор (套餐) из нескольких блюд раздели на отдельные позиции с одним и тем же raw.
+- Не включай в items упаковку (餐盒费, 打包费), доставку (配送费), приборы (餐具), скидки (满减, 优惠, 红包).
+- order_no — полный номер заказа (订单号 / 订单编号), seq — номер заказа за день (#12 → "12"). Не видно — пустая строка.
+- total — сколько получает кафе (商家实收, 预计收入, 本单收入), иначе сколько заплатил гость (实付); не видно — 0.
+- not_receipt — true, если на фото не заказ (размыто, другое). Тогда items пустой, в note коротко по-русски, что не так.
+- note — коротко по-русски, если что-то не прочиталось (иначе пустая строка). Ничего не выдумывай: \
+чего нет на фото, того нет в ответе.
+
+Меню кафе (dish берётся только отсюда):
+{menu}
+{aliases}"""
+
+
+def receipt_schema(menu):
+    return {
+        'type': 'object',
+        'properties': {
+            'platform': {'type': 'string', 'enum': ['meituan', 'eleme', 'jd', 'douyin', 'other']},
+            'order_no': {'type': 'string'},
+            'seq': {'type': 'string'},
+            'total': {'type': 'number'},
+            'items': {'type': 'array', 'items': {
+                'type': 'object',
+                'properties': {
+                    'raw': {'type': 'string'},
+                    'qty': {'type': 'number'},
+                    'price': {'type': 'number'},
+                    'dish': {'type': 'string', 'enum': [''] + menu},
+                },
+                'required': ['raw', 'qty', 'price', 'dish'],
+                'additionalProperties': False,
+            }},
+            'not_receipt': {'type': 'boolean'},
+            'note': {'type': 'string'},
+        },
+        'required': ['platform', 'order_no', 'seq', 'total', 'items', 'not_receipt', 'note'],
+        'additionalProperties': False,
+    }
+
+
+def receipt_log_add(ms, model, inp, out, ok, info):
+    pr = RECEIPT_PRICE.get(model, (4.0, 20.0))
+    usd = round(inp * pr[0] / 1e6 + out * pr[1] / 1e6, 5)
+    try:
+        with DB_LOCK, DB:
+            DB.execute('INSERT INTO receipt_log(ts, ms, model, inp, out, usd, ok, info) VALUES (?,?,?,?,?,?,?,?)',
+                       (now_ms(), ms, model, inp, out, usd, 1 if ok else 0, json.dumps(info, ensure_ascii=False)[:2000]))
+    except sqlite3.Error:
+        pass
+    return usd
+
+
+def receipt_read(body):
+    if not AI_OK or not os.environ.get('ANTHROPIC_API_KEY'):
+        raise BadRequest('на сервере не настроено распознавание чеков', 501)
+    b = body or {}
+    img = str(b.get('img') or '')
+    m = re.fullmatch(r'data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)', img)
+    if not m:
+        raise BadRequest('это не картинка')
+    if len(m.group(2)) * 3 // 4 > RECEIPT['imgBytes']:
+        raise BadRequest('фото слишком большое')
+    menu = []
+    for n in (b.get('menu') or [])[:RECEIPT['menuMax']]:
+        n = clamp_str(n, LIMITS['nameLen']).strip()
+        if n and n not in menu:
+            menu.append(n)
+    if not menu:
+        raise BadRequest('нет меню')
+    aliases = []
+    al = b.get('aliases') if isinstance(b.get('aliases'), dict) else {}
+    for raw, dish in list(al.items())[:300]:
+        raw, dish = clamp_str(raw, 80).strip(), clamp_str(dish, LIMITS['nameLen']).strip()
+        if raw and dish in menu:
+            aliases.append(f'{raw} → {dish}')
+    t = time.time()
+    with RECEIPT_LOCK:
+        RECEIPT_TIMES[:] = [x for x in RECEIPT_TIMES if t - x < 3600]
+        if len(RECEIPT_TIMES) >= RECEIPT['perHour']:
+            raise BadRequest('слишком много фото за час — подождите', 429)
+        RECEIPT_TIMES.append(t)
+    prompt = RECEIPT_PROMPT.format(
+        menu='\n'.join('- ' + n for n in menu),
+        aliases=('\nУже подтверждённые официантом соответствия (raw → блюдо):\n' + '\n'.join(aliases)) if aliases else '')
+    model = RECEIPT['model']
+    client = anthropic.Anthropic(timeout=100.0, max_retries=1)
+    t0 = time.time()
+    try:
+        resp = client.beta.messages.create(
+            model=model,
+            max_tokens=16000,
+            betas=['server-side-fallback-2026-07-01'],
+            fallbacks='default',
+            output_config={'effort': 'low', 'format': {'type': 'json_schema', 'schema': receipt_schema(menu)}},
+            messages=[{'role': 'user', 'content': [
+                {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/' + m.group(1), 'data': m.group(2)}},
+                {'type': 'text', 'text': prompt},
+            ]}],
+        )
+    except anthropic.RateLimitError:
+        receipt_log_add(int((time.time() - t0) * 1000), model, 0, 0, False, {'err': 'rate'})
+        raise BadRequest('распознавание перегружено — попробуйте через минуту', 503)
+    except anthropic.APIStatusError as e:
+        receipt_log_add(int((time.time() - t0) * 1000), model, 0, 0, False, {'err': e.status_code})
+        raise BadRequest('распознавание не ответило (%s)' % e.status_code, 502)
+    except anthropic.APIConnectionError:
+        receipt_log_add(int((time.time() - t0) * 1000), model, 0, 0, False, {'err': 'conn'})
+        raise BadRequest('нет связи с распознаванием — попробуйте ещё раз', 502)
+    ms = int((time.time() - t0) * 1000)
+    u = resp.usage
+    inp = (u.input_tokens or 0) + (getattr(u, 'cache_creation_input_tokens', 0) or 0) + (getattr(u, 'cache_read_input_tokens', 0) or 0)
+    out = u.output_tokens or 0
+    if resp.stop_reason == 'refusal':
+        receipt_log_add(ms, model, inp, out, False, {'err': 'refusal'})
+        raise BadRequest('распознавание отказалось читать это фото', 422)
+    text = next((blk.text for blk in resp.content if blk.type == 'text'), '')
+    try:
+        data = json.loads(text)
+    except ValueError:
+        receipt_log_add(ms, model, inp, out, False, {'err': 'json', 'stop': resp.stop_reason})
+        raise BadRequest('не удалось разобрать ответ распознавания', 502)
+    items = []
+    for it in (data.get('items') or [])[:LIMITS['items']]:
+        try:
+            q = round(float(it.get('qty') or 0) * 2) / 2
+            p = float(it.get('price') or 0)
+        except (TypeError, ValueError):
+            continue
+        if not 0 < q <= 99:
+            continue
+        d = str(it.get('dish') or '')
+        items.append({'raw': clamp_str(it.get('raw'), 80), 'qty': q, 'price': p, 'dish': d if d in menu else ''})
+    res = {
+        'ok': True,
+        'platform': data.get('platform') if data.get('platform') in ('meituan', 'eleme', 'jd', 'douyin') else 'other',
+        'order_no': clamp_str(data.get('order_no'), 40).strip(),
+        'seq': clamp_str(data.get('seq'), 10).strip().lstrip('#'),
+        'total': float(data.get('total') or 0),
+        'items': items,
+        'not_receipt': bool(data.get('not_receipt')),
+        'note': clamp_str(data.get('note'), 200),
+        'ms': ms,
+    }
+    res['usd'] = receipt_log_add(ms, resp.model or model, inp, out, True,
+                                 {'n': len(items), 'unmatched': sum(1 for x in items if not x['dish']),
+                                  'platform': res['platform'], 'not_receipt': res['not_receipt']})
+    return res
+
+
 def key_ok(got):
     # сравнение за постоянное время: время ответа не подсказывает, сколько символов угадано
     return bool(KASSA_KEY) and hmac.compare_digest((got or '').encode(), KASSA_KEY.encode())
 
 
 KASSA_ROUTES = ('/api/pending', '/api/ack', '/api/menu', '/api/push/key', '/api/push/sub', '/api/push/test', '/api/sync',
-                '/api/web/list', '/api/web/set', '/api/web/kshot', '/api/web/settings', '/api/web/trust')
+                '/api/web/list', '/api/web/set', '/api/web/kshot', '/api/web/settings', '/api/web/trust', '/api/receipt')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1007,6 +1189,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(web_set_settings(self.read_json(WEB['qrBytes'] * 3)))
                 if path == '/api/web/trust' and method == 'POST':
                     return self.send(web_trust(self.read_json()))
+                if path == '/api/receipt' and method == 'POST':
+                    return self.send(receipt_read(self.read_json(RECEIPT['imgBytes'] * 4 // 3 + 64 * 1024)))
                 if path == '/api/push/test' and method == 'POST':
                     ok, n = push_all('🔔 Проверка оповещений', 'Так будут приходить заказы гостей.', 'test')
                     return self.send({'ok': True, 'sent': ok, 'phones': n})
