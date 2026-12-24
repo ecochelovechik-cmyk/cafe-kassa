@@ -107,6 +107,23 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
  .dgrid .cnt{top:4px;right:4px;min-width:26px;height:26px;line-height:26px;font-size:14px;padding:0 6px}
  .dgrid .minus{bottom:4px;right:4px;width:34px;height:26px;line-height:26px;font-size:19px}
 }
+.ordQ{display:none}
+.joinopt{display:block;width:100%;text-align:left;margin-top:10px;padding:14px;line-height:1.35}
+.joinopt .small{color:inherit;opacity:.85}
+/* Компьютер в кафе (Рашид 24.12.2026): блюда слева, заказ справа — не листать вниз. Телефон и планшет стоя — как были. */
+@media (min-width:1000px){
+ .wrap{max-width:1400px}
+ .ord2{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:20px;align-items:start}
+ .ordQ{display:block}
+ .ordR{position:sticky;top:64px;max-height:calc(100vh - 295px);overflow-y:auto;border-left:1px solid #e5e7eb;padding:0 6px 6px 18px}
+ .ordR.ordQ{max-height:calc(100vh - 360px)}
+ .ordR>hr,.ordR>p.small{display:none}
+ .ordR>h3{margin-top:0}
+ .ordR .row{flex-wrap:wrap;gap:4px 10px;padding:7px 0}
+ .ordR .row button{padding:7px 11px}
+ .ordR .row>span:first-child{flex:1;min-width:0}
+ .ordR .row>.actions{flex-basis:100%;justify-content:flex-end}
+}
 @media (max-height:640px){
  .npad .ph{display:none}
  .npad .pv{font-size:27px;margin-top:6px}
@@ -194,7 +211,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-21.2';
+const APP_VERSION='2026-12-24.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -688,6 +705,7 @@ function syncStart(){
  if(!syncOn())return;
  syncPollTimer=setInterval(()=>{if(document.visibilityState==='visible')syncRun()},3000);
  syncRun();
+ clearInterval(syncStart.clock);syncStart.clock=setInterval(clockWatch,600000);setTimeout(clockWatch,1500);
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&syncOn())syncRun()});
 addEventListener('online',()=>{if(syncOn())syncRun()});
@@ -712,7 +730,7 @@ function liveRefresh(){
 }
 function syncSay(t){let e=document.getElementById('syncSt');if(e)e.textContent=t}
 function syncStatusText(){
- if(!sync.on)return 'Не подключена: этот телефон работает сам по себе.';
+ if(!sync.on)return 'Не подключена: это устройство работает само по себе.';
  if(!srvOn())return 'Нужен ключ кассы.';
  let t=sync.last?new Date(sync.last).toLocaleTimeString('ru-RU'):'ещё не было';
  return (sync.err?'⚠️ Нет связи с общей базой ('+sync.err+'). Касса работает, изменения уйдут, когда связь появится. ':'✅ Общая база подключена. ')+'Последняя сверка: '+t+'.';
@@ -720,22 +738,100 @@ function syncStatusText(){
 function paintSync(){syncSay(syncStatusText())}
 // на экране «Столы»: долго нет связи — предупредить
 function syncWarning(){
- if(!syncOn()||!sync.err)return '';
+ if(!syncOn())return '';
+ let ck=clockWarning();
+ if(!sync.err)return ck;
  if(/устарела/.test(sync.err))return '<div class="warn" style="background:#fee2e2;color:#991b1b">⚠️ Эта касса устарела — общая база её изменения не принимает. Откройте «⚙️ Данные» → «🔄 Обновить приложение».</div>';
  let mins=sync.last?Math.floor((Date.now()-sync.last)/60000):99;
- if(mins<2)return '';
- return `<div class="warn">📡 Общая база: нет связи ${mins<99?mins+' мин':''}. Касса работает, второй телефон пока не видит новые изменения.</div>`;
+ if(mins<2)return ck;
+ return ck+`<div class="warn">📡 Общая база: нет связи ${mins<99?mins+' мин':''}. Касса работает, остальные устройства пока не видят новые изменения.</div>`;
 }
+/* Подключение ещё одного устройства (Рашид 24.12.2026, компьютер в кафе). Раньше старые чеки и забытые столы
+   устройства молча уходили в общую историю. Теперь по умолчанию — «взять только общую базу»: своё сначала
+   сохраняется в файл и в память браузера, в общую базу не попадает. Добавить своё — отдельным выбором. */
+const OLD_COPY='pilaf_before_';
+function localJunk(){
+ let own=(db.cash||[]).filter(x=>!x.fkey).length,n=(db.orders||[]).length,
+     t=Object.values(db.open||{}).concat(Object.values(db.delivery||{})).filter(o=>(o.items||[]).length).length,
+     rest=(db.waste||[]).length+(db.daylog||[]).length+(db.shifts||[]).length;
+ return {orders:n,open:t,cash:own,rest,any:!!(n||t||own||rest)};
+}
+function joinDialog(j){
+ let times=(db.orders||[]).map(o=>new Date(o.time).getTime()).filter(x=>x>0),
+     d=x=>new Date(x).toLocaleDateString('ru-RU'),
+     span=times.length?' ('+d(Math.min.apply(null,times))+' – '+d(Math.max.apply(null,times))+')':'',
+     was=!!(sync.joined||sync.last);   // устройство уже работало в общей базе: его новые чеки могут быть нужны
+ let what=[j.orders?'чеков: <b>'+j.orders+'</b>'+span:'',j.open?'открытых заказов: <b>'+j.open+'</b>':'',
+  j.cash?'операций кассы: <b>'+j.cash+'</b>':'',j.rest?'списаний, смен и отметок: <b>'+j.rest+'</b>':''].filter(Boolean).join('<br>');
+ let clean=`<button class="${was?'':'primary '}joinopt" data-j="clean"><b>Взять только общую базу</b><br><span class="small">Это устройство станет таким же, как остальные. Своё сохранится в файл, в общую базу не попадёт.</span></button>`,
+     add=`<button class="${was?'primary ':''}joinopt" data-j="add"><b>Добавить свои чеки в общую базу</b><br><span class="small">Только если это настоящие продажи, которых в общей базе нет.</span></button>`;
+ return new Promise(ok=>{
+  let box=document.createElement('div');box.id='joinbox';box.className='cookbox';
+  box.innerHTML='<div class="ccard"><h2>🔄 Подключение к общей базе</h2><p>На этом устройстве уже есть свои данные:<br>'+what+'</p>'+
+   (was?add+clean:clean+add)+'<button class="joinopt" data-j="" style="text-align:center">Отмена</button></div>';
+  let done=v=>{document.removeEventListener('keydown',key,true);box.remove();ok(v)};
+  let key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done('')}};
+  box.addEventListener('click',e=>{let t=e.target.closest('[data-j]');if(t)done(t.dataset.j)});
+  document.addEventListener('keydown',key,true);
+  document.body.appendChild(box);
+  box.querySelector('.primary').focus();
+ });
+}
+// своё — в файл и в память браузера; ключ кассы в копию не кладём
+function keepOldCopy(){
+ let c=JSON.parse(JSON.stringify(db));if(c.settings)delete c.settings.apiKey;
+ let t=JSON.stringify(c),name=stamp(),inside=false;
+ if(t.length<1500000)try{localStorage.setItem(OLD_COPY+name,t);inside=localStorage.getItem(OLD_COPY+name)===t}catch(e){}
+ download('Центр плова - до подключения '+name+'.json',t,'application/json');
+ return inside;
+}
+function oldCopies(){let a=[];for(let i=0;i<localStorage.length;i++){let k=localStorage.key(i);if(k&&k.indexOf(OLD_COPY)===0)a.push(k)}return a.sort()}
+function oldCopySave(k){let t=localStorage.getItem(k);if(t)download('Центр плова - до подключения '+k.slice(OLD_COPY.length)+'.json',t,'application/json')}
+
+/* Часы: стол и чек сверяются по времени. Если часы устройства спешат, на других устройствах новый стол
+   может показаться уже закрытым. Поэтому сверяемся с часами сервера: при подключении и каждые 10 минут. */
+const CLOCK_MAX=45000;
+let clockOff=0;
+async function clockCheck(){
+ let a=Date.now(),r=await api('/api/health'),b=Date.now();
+ if(!r||!r.ts)throw new Error('нет ответа');
+ if(b-a<10000)clockOff=Math.round((a+b)/2-r.ts);
+ return clockOff;
+}
+function clockText(){
+ let m=Math.abs(clockOff)/60000;
+ return 'Часы этого устройства '+(clockOff>0?'спешат':'отстают')+' на '+(m<1?Math.round(m*60)+' сек':m<90?Math.round(m)+' мин':Math.round(m/60)+' ч')+
+  '. Включите автоматическую установку времени в настройках устройства (Windows: Параметры → Время и язык → Дата и время).';
+}
+function clockWarning(){return Math.abs(clockOff)>CLOCK_MAX?'<div class="warn" style="background:#fee2e2;color:#991b1b">🕐 '+clockText()+' Иначе столы и чеки могут путаться.</div>':''}
+function clockWatch(){let was=clockOff;clockCheck().then(()=>{if((Math.abs(was)>CLOCK_MAX)!==(Math.abs(clockOff)>CLOCK_MAX))liveRefresh()}).catch(()=>{})}
+
 async function syncConnect(){
  if(!srvOn())return syncSay('Сначала введите ключ кассы и нажмите «Сохранить».');
  syncSay('Проверяю общую базу…');
  let r;
- try{r=await api('/api/sync?rs=0&sv=-1')}catch(e){return syncSay('Нет связи с сервером. Попробуйте ещё раз.')}
+ try{r=await api('/api/sync?rs=0&sv=-1');await clockCheck()}catch(e){return syncSay('Нет связи с сервером. Попробуйте ещё раз.')}
  if(!r||!r.ok)return syncSay('Сервер не ответил: '+(r&&r.error||''));
- let has=!!r.state;
+ if(Math.abs(clockOff)>CLOCK_MAX){syncSay('⚠️ Не подключено. '+clockText());return alert('Сначала поправьте часы.\n\n'+clockText())}
+ let has=!!r.state,clean=false;
  if(has){
-  if(!confirm('Общая база уже есть — её ведёт другой телефон.\n\nМеню, цены, остатки, открытые столы и смена возьмутся из общей базы. Открытые столы этого телефона, которых там нет, сохранятся.\n\nЧеки, операции кассы и списания этого телефона добавятся в общую историю — ничего не сотрётся.\n\nПодключить?'))return syncSay('');
- }else if(!confirm('Общей базы ещё нет. Этот телефон станет главным: его меню, столы, смена, чеки и касса уйдут на сервер. Второй телефон потом подключится к ним.\n\nПродолжить?'))return syncSay('');
+  let j=localJunk();
+  if(j.any){
+   let v=await joinDialog(j);
+   if(!v)return syncSay('');
+   clean=v==='clean';
+   if(clean&&!keepOldCopy()&&!confirm('Копия своих данных сохраняется в файл «Центр плова - до подключения…».\n\nПроверьте, что файл появился в загрузках. Появился?'))return syncSay('Не подключено: копия не сохранена.');
+  }else{
+   if(!confirm('Общая база уже есть. Меню, остатки, столы, чеки и смена возьмутся из неё.\n\nПодключить это устройство?'))return syncSay('');
+   clean=true;   // своего нет — только то, что касса создала сама при первом запуске
+  }
+ }else if(!confirm('Общей базы ещё нет. Это устройство станет главным: его меню, столы, смена, чеки и касса уйдут на сервер. Остальные потом подключатся к ним.\n\nПродолжить?'))return syncSay('');
+ if(clean){
+  Object.values(REC_KINDS).forEach(f=>{db[f]=[]});
+  db.open={};db.delivery={};db.quick={items:[],started:new Date().toISOString()};
+ }
+ // ежемесячные платежи касса ставит сама — возьмём те, что в общей базе, иначе аренда ляжет дважды
+ else if(has)db.cash=(db.cash||[]).filter(x=>!x.fkey);
  ensureUids();
  sync={on:1,sv:0,rs:0,base:null,h:{},tomb:[],joined:Date.now()};
  if(has)mergeRemoteState(r.state,r.sv);
@@ -745,11 +841,11 @@ async function syncConnect(){
  Object.values(REC_KINDS).forEach(f=>(db[f]||[]).sort((a,b)=>recTime(a)-recTime(b)));   // один раз: общая история по времени
  saveQuiet();
  syncStart();
- paintSync();
- if(!sync.err)alert('Готово. Общая база подключена.\n\nЧеков в истории: '+db.orders.length+'. Всё, что делается на этом телефоне, сразу видно на другом.');
+ renderSettings();
+ if(!sync.err)alert('Готово. Общая база подключена.\n\nЧеков в истории: '+db.orders.length+'. Всё, что делается на этом устройстве, сразу видно на остальных.');
 }
 function syncDisconnect(){
- if(!confirm('Отключить этот телефон от общей базы?\n\nДанные на телефоне останутся, но дальше он будет работать сам по себе, а второй телефон перестанет видеть его заказы.'))return;
+ if(!confirm('Отключить это устройство от общей базы?\n\nДанные на нём останутся, но дальше оно будет работать само по себе, а остальные перестанут видеть его заказы.'))return;
  sync.on=0;saveSync();syncStart();renderSettings();
 }
 // экран заказа стола запоминается, чтобы перерисовать его, когда второй телефон что-то изменит
@@ -1348,7 +1444,7 @@ function orderScreen(type,id){
  let o=getOrder(type,id);if(!o)return show(type==='table'?'tables':'delivery');
  setSection(type==='table'?'tables':'delivery');
  let title=type==='table'?tableName(id):(o.label||'Доставка '+id);
- let h=`<div class="panel"><h2>${esc(title)} <span class="small">${since(o.started)}</span></h2><div class="grid dgrid">`;
+ let h=`<div class="panel"><h2>${esc(title)} <span class="small">${since(o.started)}</span></h2><div class="ord2"><div><div class="grid dgrid">`;
  menuInOrder().forEach(({m,i})=>{
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
   let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
@@ -1360,7 +1456,7 @@ function orderScreen(type,id){
      (q?`<span class="minus" onclick="event.stopPropagation();decByName('${type}','${id}',${i})">−</span>`:'')+
      '</div>';
  });
- h+='</div><p class="small muted">Нажмите на зелёный кружок с количеством, чтобы поставить 0.5 или 1.5 порции.</p><hr><h3>Заказ</h3>';
+ h+='</div><p class="small muted">Нажмите на зелёный кружок с количеством, чтобы поставить 0.5 или 1.5 порции.</p></div><div class="ordR"><hr><h3>Заказ</h3>';
  if(!o.items.length)h+='<p class="muted">Пока ничего не добавлено.</p>';
  else h+='<p class="small muted">Нажмите на количество, чтобы поставить половину или полторы порции.</p>';
  o.items.forEach((x,i)=>h+=`<div class="row"><span>${esc(x.name)}<br><span class="small">${money(x.price)} × ${qtyText(x.qty)}</span>${x.note?`<br><span class="note">💬 ${esc(x.note)}</span>`:''}</span><b>${money(x.price*x.qty)}</b><span class="actions"><button class="${x.note?'blue':''}" onclick="setNote('${type}','${id}',${i})">💬</button><button onclick="changeItem('${type}','${id}',${i},-1)">−</button><button class="qty" onclick="setQty('${type}','${id}',${i})">${qtyText(x.qty)}</button><button onclick="changeItem('${type}','${id}',${i},1)">+</button><button class="danger" onclick="delItem('${type}','${id}',${i})">✕</button></span></div>`);
@@ -1388,10 +1484,16 @@ function orderScreen(type,id){
   else h+=`<button class="${(+o.courier)?'blue':''}" onclick="setCourier('${id}')">🚴 Курьеру${(+o.courier)?': '+money(o.courier):''}</button>`;
   h+=`<button class="primary" onclick="payScreen('${type}','${id}')">✓ Оплата и закрытие</button>`;
  }
- h+=`<button class="danger" onclick="cancelOrder('${type}','${id}')">Отменить заказ</button></div></div>`;
+ h+=`<button class="danger" onclick="cancelOrder('${type}','${id}')">Отменить заказ</button></div></div></div></div>`;
  h+='<div class="pad"></div>';
- document.getElementById(type==='table'?'tables':'delivery').innerHTML=h;
+ setOrdHtml(document.getElementById(type==='table'?'tables':'delivery'),h);
  renderBar(type,id);
+}
+// список заказа справа (компьютер) прокручивается сам по себе — при перерисовке остаётся на месте
+function setOrdHtml(el,h){
+ let r=el.querySelector('.ordR'),y=r?r.scrollTop:0;
+ el.innerHTML=h;
+ r=el.querySelector('.ordR');if(r&&y)r.scrollTop=y;
 }
 // закреплённый итог внизу: сумму видно, не прокручивая экран
 function renderBar(type,id){
@@ -1501,7 +1603,7 @@ function quickScreen(){
   '<p class="small muted">Без стола: нажмите блюда, потом способ оплаты внизу — чек готов.</p>'+
   '<div class="actions" style="margin-bottom:10px"><button onclick="platScreen()">🛵 Продано на площадке (Meituan, Ele.me…)</button></div>';
  if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
- h+='<div class="grid dgrid">';
+ h+='<div class="ord2"><div><div class="grid dgrid">';
  menuInOrder().forEach(({m,i})=>{
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
   let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
@@ -1513,7 +1615,11 @@ function quickScreen(){
      (q?`<span class="minus" onclick="event.stopPropagation();decByName('quick','',${i})">−</span>`:'')+
      '</div>';
  });
- h+='</div></div>';
+ h+='</div></div><div class="ordR ordQ"><h3>Чек</h3>';
+ if(!o.items.length)h+='<p class="muted">Пока ничего не добавлено.</p>';
+ o.items.forEach((x,i)=>h+=`<div class="row"><span>${esc(x.name)}<br><span class="small">${money(x.price)} × ${qtyText(x.qty)}</span></span><b>${money(x.price*x.qty)}</b><span class="actions"><button onclick="changeItem('quick','',${i},-1)">−</button><button class="qty" onclick="setQty('quick','',${i})">${qtyText(x.qty)}</button><button onclick="changeItem('quick','',${i},1)">+</button><button class="danger" onclick="delItem('quick','',${i})">✕</button></span></div>`);
+ if(o.items.length)h+=`<div class="tot"><b>Итого: ${money(total(o))}</b></div>`;
+ h+='</div></div></div>';
  // последние быстрые чеки смены: ошибся кнопкой — отменить сразу, не ища в истории
  let from=shiftFrom();
  let mine=db.orders.map((r,i)=>({r,i})).filter(x=>x.r.type==='quick'&&!x.r.void&&new Date(x.r.time)>=from);
@@ -1527,7 +1633,7 @@ function quickScreen(){
   h+='</div>';
  }
  h+='<div class="pad"></div>';
- document.getElementById('quick').innerHTML=h;
+ setOrdHtml(document.getElementById('quick'),h);
  quickBar();
 }
 function quickAdd(mi){quickMsg='';addItem('quick','',mi)}
@@ -3760,25 +3866,38 @@ function renderSettings(){
   '<button onclick="checkSrv()">📡 Проверить связь</button></div>'+
   '<p class="small muted">Меню и остатки уходят гостям сами, пока касса на связи. Кнопка — чтобы отправить прямо сейчас.</p>'+
   '<h3>🔔 Оповещения о заказах</h3>'+
-  '<p class="small">Новый заказ гостя придёт на этот телефон, как сообщение — даже если касса закрыта или экран погас. На iPhone кассу нужно открывать с экрана «Домой».</p>'+
+  '<p class="small">Новый заказ гостя придёт на это устройство, как сообщение — даже если касса закрыта или экран погас. На iPhone кассу нужно открывать с экрана «Домой».</p>'+
   '<div class="actions"><button class="primary" onclick="pushEnable()">🔔 Включить оповещения</button>'+
   '<button onclick="pushTest()">Проверить</button>'+
   '<button onclick="beep()">🔊 Послушать звонок</button></div>'+
-  '<p class="small muted">Звонок кассы звучит, когда касса открыта, и повторяется каждые 15 секунд, пока заказ не примут. Громкость — кнопками сбоку телефона при открытой кассе.</p>'+
-  `<p class="small muted" id="pushSt">${db.settings.push&&typeof Notification!=='undefined'&&Notification.permission==='granted'?'Включены на этом телефоне.':''}</p></div>`+
-  '<div class="panel"><h2>🔄 Общая база на несколько телефонов</h2>'+
-  '<p class="small">Столы, меню с остатками, чеки, касса, списания и смена — общие на всех подключённых телефонах. Что сделал один продавец, второй видит через 2–3 секунды. Без интернета телефон работает сам и досылает изменения, когда связь появится. Нужен ключ кассы (выше).</p>'+
-  (sync.on?'<div class="actions"><button class="blue" onclick="syncRun().then(paintSync)">🔄 Сверить сейчас</button><button onclick="syncDisconnect()">Отключить этот телефон</button></div>'
+  '<p class="small muted">Звонок кассы звучит, когда касса открыта, и повторяется каждые 15 секунд, пока заказ не примут. Громкость — кнопками сбоку телефона или на колонках компьютера.</p>'+
+  `<p class="small muted" id="pushSt">${db.settings.push&&typeof Notification!=='undefined'&&Notification.permission==='granted'?'Включены на этом устройстве.':''}</p></div>`+
+  '<div class="panel"><h2>🔄 Общая база: телефоны и компьютер</h2>'+
+  '<p class="small">Столы, меню с остатками, чеки, касса, списания и смена — общие на всех подключённых телефонах и компьютерах. Что сделал один продавец, второй видит через 2–3 секунды. Без интернета устройство работает само и досылает изменения, когда связь появится. Нужен ключ кассы (выше).</p>'+
+  (sync.on?'<div class="actions"><button class="blue" onclick="syncRun().then(paintSync)">🔄 Сверить сейчас</button><button onclick="syncDisconnect()">Отключить это устройство</button></div>'
    :'<div class="actions"><button class="primary" onclick="syncConnect()">🔄 Подключить общую базу</button></div>')+
-  `<p class="small muted" id="syncSt">${esc(syncStatusText())}</p></div>`+
+  `<p class="small muted" id="syncSt">${esc(syncStatusText())}</p>`+
+  oldCopies().map(k=>`<p class="small">Прежние данные этого устройства (${esc(k.slice(OLD_COPY.length))}): <button onclick="oldCopySave('${esc(k)}')">💾 Скачать</button></p>`).join('')+'</div>'+
   '<div class="panel"><h2 class="muted">Опасная зона</h2>'+
   '<button onclick="archiveOld()">🧹 Освободить место</button>'+
   '<button class="danger" onclick="wipe()">Стереть всю историю заказов</button></div>'+
   '<div class="panel"><h2>Обновление</h2>'+
   '<p class="small">Если на одном устройстве касса новее, чем на другом — нажмите здесь. Данные при обновлении не теряются.</p>'+
-  '<button class="blue" onclick="forceUpdate()">🔄 Обновить приложение</button></div>';
+  '<button class="blue" onclick="forceUpdate()">🔄 Обновить приложение</button></div>'+installPanel();
  document.getElementById('settings').innerHTML=h;
 }
+// компьютер: касса отдельным окном со значком на рабочем столе (телефон добавляет её на экран «Домой»)
+let installEv=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;let p=document.getElementById('instBtn');if(p)p.classList.remove('hidden')});
+addEventListener('appinstalled',()=>{installEv=null;let p=document.getElementById('instPanel');if(p)p.remove();toast('Касса установлена — значок на рабочем столе')});
+function installPanel(){
+ let phone=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent),app=typeof matchMedia==='function'&&matchMedia('(display-mode: standalone)').matches;
+ if(phone||app||location.protocol==='file:')return '';
+ return '<div class="panel" id="instPanel"><h2>🖥 Касса на компьютере</h2><p class="small">Касса откроется отдельным окном, как программа, со своим значком. Данные и обновления те же.</p>'+
+  `<button id="instBtn" class="primary${installEv?'':' hidden'}" onclick="installApp()">🖥 Установить на компьютер</button>`+
+  '<p class="small muted">Если кнопки нет: в Edge — меню «…» → «Приложения» → «Установить этот сайт как приложение», в Chrome — значок установки справа в адресной строке.</p></div>';
+}
+function installApp(){if(installEv){let e=installEv;installEv=null;e.prompt()}}
 // сброс кэша приложения: данные лежат отдельно и не трогаются
 function forceUpdate(){
  if(location.protocol==='file:'){
@@ -4146,7 +4265,7 @@ function wipe(){
   w.className='warn';
   w.style.background='#fee2e2';w.style.borderColor='#dc2626';
   w.innerHTML='📂 <b>Это файл, скачанный на устройство</b> (версия '+APP_VERSION+'). Обновления сюда не приходят.<br>'+
-   'Откройте кассу по ссылке и добавьте её на домашний экран:<br>'+
+   'Откройте кассу по ссылке и добавьте её на домашний экран (на компьютере — установите как программу):<br>'+
    '<b>ecochelovechik-cmyk.github.io/cafe-kassa</b>';
  }
 })();
