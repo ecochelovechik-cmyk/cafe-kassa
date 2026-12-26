@@ -159,6 +159,7 @@ textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:9px;marg
 .cookbtn{width:100%;padding:12px;font-size:17px;margin-bottom:6px;background:#fef3c7;color:#78350f}
 .cookbtn .small{display:block;margin-top:3px;color:#92400e;font-weight:normal}
 .rem{display:flex;gap:6px}.rem .cookbtn{flex:1}.rem .x{margin-bottom:6px;background:#fef3c7;color:#92400e}
+.fixrow{display:flex;gap:6px;flex-wrap:nowrap;flex:none}.fixrow button{white-space:nowrap;min-width:46px}
 .card .made{display:block;font-size:12px;color:#c2410c;font-weight:700;margin-top:2px}
 .okmsg{background:#dcfce7;color:#166534;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
 .b-void{background:#fee2e2;color:#991b1b}
@@ -218,7 +219,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-26.4';
+const APP_VERSION='2026-12-26.5';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -693,11 +694,14 @@ function applyRecs(list){
    if(cur){let i=arr.indexOf(cur);if(i>=0)arr.splice(i,1)}
    Reflect.deleteProperty(sync.h,x.uid);return;
   }
+  if(!cur&&(sync.tomb||[]).some(t=>t.uid===x.uid&&t.u>=x.u))return;   // уже удалили здесь, отметка ещё в пути
   let rec=x.d||{};rec.uid=x.uid;rec.u=x.u;
   let h=recHash(rec);
   if(cur){
-   let mine=sync.h[x.uid]!==undefined&&recHash(cur)!==sync.h[x.uid];
-   if(mine&&(+cur.u||0)>x.u){sync.h[x.uid]=h;return}   // своя правка новее — уйдёт при отправке
+   // своя правка новее — уйдёт при отправке. h===sync.h: вернулась наша же прежняя отправка, а запись с тех пор
+   // исправили (убавили пополнение, аннулировали чек сразу после оплаты) — затирать правку нельзя
+   let mine=recHash(cur)!==sync.h[x.uid];
+   if(mine&&(h===sync.h[x.uid]||(+cur.u||0)>x.u)){sync.h[x.uid]=h;return}
    arr[arr.indexOf(cur)]=rec;
   }else{arr.push(rec);idx[x.k].set(x.uid,rec)}   // в конец: номера строк на экране не сдвигаются
   sync.h[x.uid]=h;
@@ -1915,18 +1919,20 @@ function renderRefill(){
  });
  h+='</div></div><div class="panel"><h3>Добавлено сегодня</h3>';
  if(!log.length)h+='<p class="muted">Пока ничего не добавили.</p>';
- log.forEach(r=>h+=`<div class="row"><span>${esc(r.dish)} <b>+${qtyText(r.qty)}</b><br><span class="small">${new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><button onclick="refillUndo('${esc(r.uid)}')">↩ убрать</button></div>`);
+ else h+='<p class="small muted">Ошиблись? <b>−1</b> — убавить поштучно, <b>✏️</b> — вписать, сколько на самом деле, <b>↩ убрать</b> — отменить целиком. Остаток поправится сам.</p>';
+ log.forEach(r=>h+=`<div class="row"><span>${esc(r.dish)} <b>+${qtyText(r.qty)}</b><br><span class="small">${new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><span class="actions fixrow"><button aria-label="Убавить на 1" onclick="refillMinus('${esc(r.uid)}')">−1</button><button class="blue" aria-label="Исправить количество" onclick="refillEdit('${esc(r.uid)}')">✏️</button><button onclick="refillUndo('${esc(r.uid)}')">↩ убрать</button></span></div>`);
  h+='</div>';
  document.getElementById('refill').innerHTML=h;
 }
 function refillDish(i){
  let m=db.menu[i];if(!m)return;
- let kz=KAZAN[m.n],free=freeQty(m.n);
+ let kz=KAZAN[m.n],free=freeQty(m.n),made=cookedToday(m.n);
  numPad({title:'➕ '+(m.c==='Напитки'?'Сколько принесли':'Сколько приготовили'),name:m.n,value:1,unit:'шт',quick:[1,2,3,5,10],
   big:kz?[{t:'½ казана · '+padNum(kz.size/2),v:kz.size/2},{t:'1 казан · '+kz.size,v:kz.size}]:[{t:WHOLE+' шт',v:WHOLE}],
   decimals:1,maxWhole:3,round:roundQty,
-  hint:stockOf(m)===null?'Остаток этого блюда ещё не считали — касса начнёт считать с этого числа.':'Сейчас можно продать: '+qtyText(free)+'. Касса прибавит.',
-  onOk:function(v){if(v>0)refillTry(m.n,v)}});
+  hint:stockOf(m)===null?'Остаток этого блюда ещё не считали — касса начнёт считать с этого числа.':'Сейчас можно продать: '+qtyText(free)+'. Касса прибавит.'+(made?' Сегодня уже добавили '+qtyText(made)+'.':''),
+  onOk:function(v){if(v>0)refillTry(m.n,v)},
+  onRemove:made>0?()=>refillFixDay(m.n):undefined,removeLabel:'Исправить'});
 }
 /* Казанное блюдо отмечают первый раз за день, а остаток есть: он вчерашний или введён руками.
    Молча ни прибавлять, ни стирать нельзя — спрашиваем. */
@@ -1956,13 +1962,57 @@ function refillAdd(name,q,fresh){
  toast('«'+name+'» +'+qtyText(q)+' → можно продать '+qtyText(freeQty(name)));
 }
 // ошиблись — убрать пополнение: порции снимаются с остатка
-function refillUndo(uid){
- let r=(db.daylog||[]).find(x=>x.uid===uid);if(!r)return redrawView();
- if(!confirm('Убрать «'+r.dish+' +'+qtyText(r.qty)+'»?\n\nОстаток вернётся, каким был до этого пополнения.'))return;
+function refillDrop(r){
  let m=menuByName(r.dish),more=dayLog(r.dish,r.day).some(x=>x!==r&&(x.ev==='cook'||x.ev==='add'));
  syncDel('d',r);db.daylog.splice(db.daylog.indexOf(r),1);
  if(m&&stockOf(m)!==null)m.st=r.n0&&!more?null:roundQty((+m.st||0)-(r.d!==undefined?r.d:r.qty));
- save();redrawView();
+}
+function refillUndo(uid){
+ let r=(db.daylog||[]).find(x=>x.uid===uid);if(!r)return redrawView();
+ if(!confirm('Убрать «'+r.dish+' +'+qtyText(r.qty)+'»?\n\nОстаток вернётся, каким был до этого пополнения.'))return;
+ refillDrop(r);save();redrawView();
+}
+/* Ошиблись в количестве (Рашид 26.12.2026: «добавили 20 блюд плова, а оказалось, что приготовили 17, чтобы можно было
+   отминусовать»). Меняется сама запись, а остаток — на ту же разницу; ниже нуля он не уходит. */
+function refillChange(r,q){
+ let m=menuByName(r.dish),was=r.d!==undefined?r.d:r.qty,moved=q-r.qty;
+ if(m&&stockOf(m)!==null){let st=+m.st||0;m.st=roundQty(st+moved);moved=m.st-st}
+ r.qty=q;r.u=Date.now();
+ if(was+moved!==q)r.d=was+moved;else delete r.d;           // сколько остатка на счету этой записи — для «убрать»
+}
+function refillToast(name){toast('«'+name+'»: сегодня +'+qtyText(cookedToday(name))+' → можно продать '+qtyText(Math.max(0,freeQty(name))))}
+function refillMinus(uid){
+ let r=(db.daylog||[]).find(x=>x.uid===uid);if(!r)return redrawView();
+ if(r.qty<=1)return refillUndo(uid);                        // последнюю штуку убираем вместе с записью — с вопросом
+ refillChange(r,roundQty(r.qty-1));save();redrawView();refillToast(r.dish);
+}
+function refillPad(name,was,onOk){
+ let m=menuByName(name);
+ numPad({title:'✏️ Сколько '+(m?madeWord(m):'приготовили')+' на самом деле',name,value:was,unit:'шт',decimals:1,maxWhole:3,round:roundQty,
+  hint:'Записано '+qtyText(was)+'. Введите правильное число — остаток поправится на разницу.',onOk:v=>{if(v!==was)onOk(v)}});
+}
+function refillEdit(uid){
+ let r=(db.daylog||[]).find(x=>x.uid===uid);if(!r)return redrawView();
+ refillPad(r.dish,r.qty,v=>{
+  let x=(db.daylog||[]).find(y=>y.uid===uid);if(!x)return redrawView();   // пока вводили, запись убрали на другом устройстве
+  if(v<=0)return refillUndo(uid);
+  refillChange(x,v);save();redrawView();refillToast(x.dish);
+ });
+}
+// с карточки блюда: исправить всё, что добавили за сегодня; убавляем с последних записей
+function refillFixDay(name){
+ refillPad(name,cookedToday(name),v=>{
+  let rows=refillLog().filter(r=>r.dish===name);if(!rows.length)return redrawView();
+  if(v<=0&&!confirm('Убрать всё, что сегодня добавили по блюду «'+name+'»?'))return;
+  let diff=roundQty(v)-cookedToday(name);
+  if(diff>0)refillChange(rows[0],rows[0].qty+diff);
+  for(const r of rows){
+   if(diff>=0)break;
+   let k=Math.min(r.qty,-diff);diff+=k;
+   if(k<r.qty)refillChange(r,r.qty-k);else refillDrop(r);
+  }
+  save();redrawView();refillToast(name);
+ });
 }
 // окно с вопросом и своими кнопками; Esc и нажатие мимо — отмена, ничего не меняется
 function askBox(title,text,acts){
@@ -2674,7 +2724,7 @@ function voidOrder(i){
  let r=prompt('Причина аннулирования (ошибка кассира, отказ гостя и т.п.):','');
  if(r===null)return;
  if(!confirm('Аннулировать чек №'+(o.num||'')+' на '+money(o.total)+'?\n\nОн останется в истории с пометкой, но перестанет считаться в выручке.'))return;
- o.void={at:new Date().toISOString(),reason:r.trim()};
+ o.u=Date.now();o.void={at:new Date().toISOString(),reason:r.trim()};
  stockApply(o.items,+1);                     // чек аннулирован — порции возвращаются
  save();histDetails(i);
 }
@@ -2689,7 +2739,7 @@ function restoreOrder(i){
   let nid='D'+Date.now();
   db.delivery[nid]={...(o.type==='quick'?{label:'Без стола'}:{}),items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,courier:+o.courier||0,started:new Date().toISOString()};
  }
- o.void={at:new Date().toISOString(),reason:'возврат в работу'};
+ o.u=Date.now();o.void={at:new Date().toISOString(),reason:'возврат в работу'};
  // порции вернулись на остаток и тут же снова заняты открытым заказом — иначе вычлись бы дважды
  stockApply(o.items,+1);
  save();
