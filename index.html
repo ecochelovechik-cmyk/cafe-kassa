@@ -84,6 +84,9 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
 .npad .ph{font-size:13px;color:#6b7280;text-align:center;margin-top:6px}
 .npad .quick{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-top:9px}
 .npad .quick button{padding:12px 0;font-size:17px;font-weight:700;background:#dcfce7;color:#166534}
+.npad .ph{height:auto;background:none}
+.npad .big{display:flex;gap:7px;margin-top:7px}
+.npad .big button{flex:1;padding:12px 4px;font-size:16px;font-weight:700;background:#c2410c;color:#fff}
 .npad .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:7px}
 .npad .keys button{padding:13px 0;font-size:22px;font-weight:600;background:#f3f4f6}
 .npad .pv .pu{font-size:22px;color:#6b7280;margin-left:6px;font-weight:600}
@@ -103,7 +106,7 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
  .dgrid .ph{height:58px;margin-bottom:4px;border-radius:7px}
  .dgrid .card b{font-size:13px;line-height:1.2;margin-bottom:2px;overflow-wrap:anywhere;hyphens:auto}
  .dgrid .price{font-size:13px}
- .dgrid .card .left{font-size:11px;margin-top:1px}
+ .dgrid .card .left,.dgrid .card .made{font-size:11px;margin-top:1px}
  .dgrid .cnt{top:4px;right:4px;min-width:26px;height:26px;line-height:26px;font-size:14px;padding:0 6px}
  .dgrid .minus{bottom:4px;right:4px;width:34px;height:26px;line-height:26px;font-size:19px}
 }
@@ -128,6 +131,7 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
  .npad .ph{display:none}
  .npad .pv{font-size:27px;margin-top:6px}
  .npad .quick button{padding:9px 0}
+ .npad .big button{padding:9px 4px}
  .npad .keys button{padding:9px 0;font-size:20px}
  .npad .acts button{padding:11px 0}
 }
@@ -142,7 +146,6 @@ input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;
 .b-street{background:#fef3c7;color:#92400e}
 .b-deliv{background:#dbeafe;color:#1e40af}
 .b-quick{background:#ede9fe;color:#5b21b6}
-.vtbl{background:#dcfce7;color:#166534;font-weight:700;font-size:18px;border-radius:10px;padding:10px 12px;margin:4px 0 8px}
 .scanbtn{width:100%;padding:14px;font-size:17px;margin-bottom:6px}
 .scard{background:#fff;width:100%;max-width:460px;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;text-align:center}
 .scard .pt{font-weight:700;font-size:16px}
@@ -152,9 +155,11 @@ textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:9px;marg
 .ccard{background:#fff;border-radius:18px 18px 0 0;padding:16px;width:100%;max-width:640px;max-height:88vh;overflow:auto}
 .crow{padding:10px 0;border-bottom:1px solid #eee}
 .crow .actions{margin-top:6px}
-#pad{z-index:950}   /* цифры — поверх окна «Что сварили» */
+#pad{z-index:950}   /* цифры — поверх окон */
 .cookbtn{width:100%;padding:12px;font-size:17px;margin-bottom:6px;background:#fef3c7;color:#78350f}
 .cookbtn .small{display:block;margin-top:3px;color:#92400e;font-weight:normal}
+.rem{display:flex;gap:6px}.rem .cookbtn{flex:1}.rem .x{margin-bottom:6px;background:#fef3c7;color:#92400e}
+.card .made{display:block;font-size:12px;color:#c2410c;font-weight:700;margin-top:2px}
 .okmsg{background:#dcfce7;color:#166534;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
 .b-void{background:#fee2e2;color:#991b1b}
 .sect{margin:22px 0 10px;font-size:18px;font-weight:bold;color:#374151;display:flex;align-items:baseline;gap:10px;border-bottom:2px solid #d1d5db;padding-bottom:7px}
@@ -188,9 +193,8 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <div class="wrap">
 <nav>
 <button id="nav-tables" onclick="show('tables')">🪑 Столы</button>
-<button id="nav-quick" onclick="show('quick')">⚡ Быстро</button>
-<button id="nav-voice" onclick="show('voice')">🎤 Голосом</button>
 <button id="nav-delivery" onclick="show('delivery')">🚚 Доставка</button>
+<button id="nav-refill" onclick="show('refill')">➕ Пополнить</button>
 <button id="nav-cash" onclick="show('cash')">💰 Касса</button>
 <button id="nav-history" onclick="show('history')">📋 История</button>
 <button id="nav-reports" onclick="show('reports')">📊 Отчёты</button>
@@ -198,10 +202,10 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <button id="nav-settings" onclick="show('settings')">⚙️ Данные</button>
 </nav>
 <div id="filewarn" class="hidden"></div>
+<input type="file" id="rcptFile" accept="image/*" style="display:none" onchange="rcptFile(this)">
 <section id="tables"></section>
-<section id="quick" class="hidden"></section>
-<section id="voice" class="hidden"></section>
 <section id="delivery" class="hidden"></section>
+<section id="refill" class="hidden"></section>
 <section id="cash" class="hidden"></section>
 <section id="history" class="hidden"></section>
 <section id="reports" class="hidden"></section>
@@ -214,7 +218,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-26.3';
+const APP_VERSION='2026-12-26.4';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -307,7 +311,7 @@ let histFilter='all';
 function renameDishes(d){
  let fix=x=>{if(x&&RENAMED[x.name])x.name=RENAMED[x.name]};
  (d.menu||[]).forEach(m=>{if(RENAMED[m.n]&&!d.menu.some(z=>z.n===RENAMED[m.n]))m.n=RENAMED[m.n]});
- [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{}].forEach(o=>(o.items||[]).forEach(fix));
+ [...Object.values(d.open||{}),...Object.values(d.delivery||{})].forEach(o=>(o.items||[]).forEach(fix));
  (d.orders||[]).forEach(o=>(o.items||[]).forEach(fix));
  (d.waste||[]).forEach(fix);
  splitManti(d);
@@ -385,7 +389,7 @@ function splitManti(d){
  else if(d.menu.some(m=>m.n===MANTI1)&&mm.some(m=>+m.p<15))d.menu=d.menu.filter(m=>!(m.n==='Манты'&&+m.p<15));
  if(!(d.menu||[]).some(m=>m.n===MANTI1))return;   // в меню не разделили — чеки не трогаем
  let fix=x=>{if(x&&x.name==='Манты'&&+x.price>0&&+x.price<15){x.name=MANTI1}};
- [...Object.values(d.open||{}),...Object.values(d.delivery||{}),d.quick||{},...(d.orders||[])].forEach(o=>(o.items||[]).forEach(fix));
+ [...Object.values(d.open||{}),...Object.values(d.delivery||{}),...(d.orders||[])].forEach(o=>(o.items||[]).forEach(fix));
  (d.waste||[]).forEach(fix);
 }
 /* Новые позиции меню доходят и до кассы, где меню уже заведено (оно хранится на телефоне,
@@ -417,6 +421,8 @@ function load(){
  }
  d.settings=d.settings||{hall:6,street:7,footer:''};
  d.orders=d.orders||[];d.open=d.open||{};d.delivery=d.delivery||{};d.menu=d.menu||[];d.shifts=d.shifts||[];d.cash=d.cash||[];d.waste=d.waste||[];d.daylog=d.daylog||[];if(!d.fixed)d.fixed=DEFAULT_FIXED.map(f=>({n:f.n,s:f.s,pay:f.pay}));d.fixedSkip=d.fixedSkip||[];
+ // раздел «Быстро» убран 26.12.2026: недооформленная корзина переезжает в «Доставку», а не пропадает
+ if(d.quick){if((d.quick.items||[]).length)d.delivery['D'+Date.now()]={label:'На вынос',items:d.quick.items,started:d.quick.started||new Date().toISOString()};delete d.quick}
  d=addNewItems(renameDishes(d));
  // данные изменились при запуске — записать сразу (см. ниже, после let db=load())
  try{load.changed=JSON.stringify(d)!==raw}catch(e){load.changed=true}
@@ -449,7 +455,7 @@ function tableName(k){
  return billNo(k)===2?base+' · счёт 2':base;
 }
 // имя из закрытого заказа: сохранённое в чеке имеет приоритет — настройки зала могли поменяться
-function orderName(o){return o.type==='table'?(o.label||tableName(o.id)):o.type==='quick'?(o.label||'Быстрая продажа'):(o.label||'Доставка')}
+function orderName(o){return o.type==='table'?(o.label||tableName(o.id)):o.type==='quick'?(o.label||'Без стола'):(o.label||'Доставка')}
 function hideBar(){
  document.getElementById('bar').classList.add('hidden');
  document.querySelector('.wrap').style.paddingBottom='';
@@ -465,7 +471,7 @@ function padUnderBar(){
 }
 function setSection(id){
  hideBar();
- for(const x of ['tables','quick','voice','delivery','cash','history','reports','menu','settings']){
+ for(const x of ['tables','delivery','refill','cash','history','reports','menu','settings']){
   document.getElementById(x).classList.toggle('hidden',x!==id);
   document.getElementById('nav-'+x).classList.toggle('active',x===id);
  }
@@ -473,7 +479,7 @@ function setSection(id){
 function show(id){
  document.getElementById('bar').classList.add('hidden');
  setSection(id);
- ({tables:renderTables,quick:quickScreen,voice:voiceScreen,delivery:renderDelivery,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
+ ({tables:renderTables,delivery:renderDelivery,refill:renderRefill,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
  padUnderBar();
  markView(['show',id],id);
 }
@@ -489,7 +495,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
    Одновременные правки сводятся трёхсторонним слиянием: «как было при последней сверке» + «что сделал я» +
    «что сделал другой». Количества и остатки складываются (один добавил плов, другой чай — на столе оба;
    оба продали плов — остаток уменьшился на два). Без связи телефон работает сам и досылает потом.
-   Только у этого телефона: ключ и адрес сервера, оповещения, печать, текущая быстрая продажа, отметки QR. */
+   Только у этого телефона: ключ и адрес сервера, оповещения, печать, отметки QR. */
 const REC_KINDS={o:'orders',c:'cash',w:'waste',s:'shifts',d:'daylog'};
 const SHARED_SETTINGS=['hall','street','footer'];
 const ADD_PATHS=/^(menu\.\*\.st|(open|delivery)\.\*\.items\.\*\.qty)$/;   // складываемые числа
@@ -795,7 +801,8 @@ addEventListener('online',()=>{if(syncOn())syncRun()});
 function viewSigOf(sec){
  let el=document.getElementById(sec);if(!el)return '';
  let g=el.querySelector('#guest'),gh=g?g.innerHTML:'';
- return hashStr(gh?el.innerHTML.replace(gh,''):el.innerHTML);
+ // фото не сравниваем: не загрузившееся фото убирается само, и экран переставал обновляться
+ return hashStr((gh?el.innerHTML.replace(gh,''):el.innerHTML).replace(/<img[^>]*>/g,''));
 }
 function markView(v,sec){curView=v;curView.sec=sec;viewSig=viewSigOf(sec)}
 function liveRefresh(){
@@ -803,11 +810,12 @@ function liveRefresh(){
  let a=document.activeElement;
  if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
  if(typeof padState!=='undefined'&&padState)return;
+ if(document.getElementById('askbox')||document.getElementById('rcptbox'))return;
  if(typeof scanStream!=='undefined'&&scanStream)return;
- if(curView[0]==='show'&&['tables','delivery','history','reports','cash'].indexOf(curView[1])<0)return;
+ if(curView[0]==='show'&&['tables','delivery','refill','history','reports','cash'].indexOf(curView[1])<0)return;
  if(viewSigOf(curView.sec)!==viewSig)return;
  let y=window.scrollY;
- if(curView[0]==='show')show(curView[1]);else orderScreen(curView[1],curView[2]);
+ redrawView();
  window.scrollTo(0,y);
 }
 function syncSay(t){let e=document.getElementById('syncSt');if(e)e.textContent=t}
@@ -917,7 +925,7 @@ async function syncConnect(){
  }else if(!confirm('Общей базы ещё нет. Это устройство станет главным: его меню, столы, смена, чеки и касса уйдут на сервер. Остальные потом подключатся к ним.\n\nПродолжить?'))return syncSay('');
  if(clean){
   Object.values(REC_KINDS).forEach(f=>{db[f]=[]});
-  db.open={};db.delivery={};db.quick={items:[],started:new Date().toISOString()};
+  db.open={};db.delivery={};
  }
  // ежемесячные платежи касса ставит сама — возьмём те, что в общей базе, иначе аренда ляжет дважды
  else if(has)db.cash=(db.cash||[]).filter(x=>!x.fkey);
@@ -941,7 +949,7 @@ function syncDisconnect(){
 const _orderScreenRaw=orderScreen;
 orderScreen=function(type,id){
  let r=_orderScreenRaw(type,id);
- if(type!=='quick'&&getOrder(type,id))markView(['order',type,id],type==='table'?'tables':'delivery');
+ if(getOrder(type,id))markView(['order',type,id],type==='table'?'tables':'delivery');
  return r;
 };
 
@@ -1509,7 +1517,7 @@ function renderTables(){
  hideBar();
  purgeEmptyBills();
  let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+syncWarning()+backupWarning()+secondKazanHints()+
-  '<button class="primary scanbtn" onclick="scanOpen()">📷 Заказ гостя по QR</button>'+cookBtn();
+  '<button class="primary scanbtn" onclick="scanOpen()">📷 Заказ гостя по QR</button>'+refillReminder();
  if(hall){
   let busy=0;for(let i=1;i<=hall;i++)if(tableBusy(i))busy++;
   h+=`<div class="sect first">🏠 Зал <span class="small">${busy?busy+' из '+hall+' занято':hall+' столов, все свободны'}</span></div><div class="tables">`;
@@ -1537,7 +1545,6 @@ function renderTables(){
  if(busy)h+=`<div class="panel"><div class="row"><span>Занято столов: <b>${busy}</b></span><span>Открытых заказов на <b class="price">${money(openSum)}</b></span></div></div>`;
  document.getElementById('tables').innerHTML=h;
  paintGuest();
- setTimeout(maybeAskCook,300);   // утром: «Что сварили сегодня?»
 }
 function since(t){
  if(!t)return'';
@@ -1561,9 +1568,8 @@ function otherBill(k){
 const CAT_ORDER=['Основные','Супы','Салаты','Выпечка','Напитки'];
 function catRank(c){let r=CAT_ORDER.indexOf(c||'Прочее');return r<0?CAT_ORDER.length:r}
 function menuInOrder(){return db.menu.map((m,i)=>({m,i})).sort((a,b)=>catRank(a.m.c)-catRank(b.m.c)||a.i-b.i)}
-function getOrder(type,id){return type==='table'?db.open[id]:type==='quick'?quickOrder():db.delivery[id]}
+function getOrder(type,id){return type==='table'?db.open[id]:db.delivery[id]}
 function orderScreen(type,id){
- if(type==='quick')return quickScreen();
  let o=getOrder(type,id);if(!o)return show(type==='table'?'tables':'delivery');
  setSection(type==='table'?'tables':'delivery');
  let title=type==='table'?tableName(id):(o.label||'Доставка '+id);
@@ -1640,12 +1646,12 @@ function qtyOf(o,name){return (o&&o.items||[]).filter(x=>x.name===name).reduce((
 function outOfStock(n){
  let i=db.menu.findIndex(m=>m.n===n);
  if(i<0||!confirm('«'+n+'» закончилось.\n\nСварили или принесли ещё? Нажмите «ОК» и введите, сколько добавилось.'))return;
- addStock(i,redrawView);
+ refillDish(i);
 }
 // перерисовать экран, на котором стоит продавец (после пополнения с экрана заказа)
 function redrawView(){
- if(!curView)return renderMenu();
- if(curView[0]==='order')orderScreen(curView[1],curView[2]);else show(curView[1]);
+ if(!curView)return show('tables');
+ if(curView[0]==='order')orderScreen(curView[1],curView[2]);else if(curView[0]==='plat')platScreen();else show(curView[1]);
 }
 function decByName(type,id,mi){
  let o=getOrder(type,id),name=db.menu[mi].n;
@@ -1672,7 +1678,7 @@ function menuByName(name){return db.menu.find(m=>m.n===name)}
 // сколько порций этого блюда уже занято открытыми заказами (зал + доставка)
 function reservedQty(name){
  let s=0;
- [...Object.values(db.open||{}),...Object.values(db.delivery||{}),...(db.quick?[db.quick]:[])].forEach(o=>
+ [...Object.values(db.open||{}),...Object.values(db.delivery||{})].forEach(o=>
   (o.items||[]).forEach(x=>{if(x.name===name)s+=+x.qty||0}));
  return s;
 }
@@ -1698,7 +1704,7 @@ function stockApply(items,sign){
 function addItem(type,id,mi){
  let o=getOrder(type,id),m=db.menu[mi];
  if(!o){alert('Этот заказ уже закрыт на другом устройстве. Откройте стол заново.');return show(type==='table'?'tables':'delivery')}
- if(freeQty(m.n)<1){alert('«'+m.n+'» закончилось.\n\nОстаток можно пополнить в разделе «🍽️ Меню».');return}
+ if(freeQty(m.n)<1){alert('«'+m.n+'» закончилось.\n\nОстаток можно пополнить в разделе «➕ Пополнить».');return}
  let x=o.items.find(x=>x.name===m.n&&x.price===+m.p&&!x.note);
  x?x.qty++:o.items.push({name:m.n,price:+m.p,cost:+m.k||0,qty:1});
  save();orderScreen(type,id);
@@ -1710,98 +1716,6 @@ function setQtyByDish(type,id,mi){
  if(i<0)return;
  setQty(type,id,i);
 }
-/* ---------- БЫСТРАЯ ПРОДАЖА ----------
-   Когда официант один, открывать стол на каждого гостя некогда — и продажа не
-   вносится вовсе. Здесь: нажал блюда, нажал способ оплаты — чек готов.
-   Корзина — это обычный заказ с типом 'quick' (db.quick), поэтому остатки,
-   половинки порций и кружок с количеством работают так же, как у столов. */
-let quickMsg='';
-function quickOrder(){
- if(!db.quick||!Array.isArray(db.quick.items))db.quick={items:[],started:new Date().toISOString()};
- return db.quick;
-}
-function quickScreen(){
- setSection('quick');
- let o=quickOrder();
- let h='<div class="panel"><h2>⚡ Быстрая продажа</h2>'+
-  '<p class="small muted">Без стола: нажмите блюда, потом способ оплаты внизу — чек готов.</p>'+
-  '<div class="actions" style="margin-bottom:10px"><button onclick="platScreen()">🛵 Продано на площадке (Meituan, Ele.me…)</button></div>';
- if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
- h+='<div class="ord2"><div><div class="grid dgrid">';
- menuInOrder().forEach(({m,i})=>{
-  let q=qtyOf(o,m.n), ph=dishPhoto(m);
-  let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
-  h+=`<div class="card item ${q?'has':''}${out?' out':''}" onclick="${out?`outOfStock('${esc(m.n).replace(/'/g,"&#39;")}')`:`quickAdd(${i})`}">`+
-     (ph?`<img class="ph" src="${ph}" alt="" loading="lazy" onerror="this.remove()">`:'')+
-     (q?`<span class="cnt" onclick="event.stopPropagation();setQtyByDish('quick','',${i})">${qtyText(q)}</span>`:'')+
-     `<b>${esc(m.n)}</b><span class="price">${money(m.p)}</span>`+
-     (note?`<span class="left${out?' zero':''}">${note}</span>`:'')+
-     (q?`<span class="minus" onclick="event.stopPropagation();decByName('quick','',${i})">−</span>`:'')+
-     '</div>';
- });
- h+='</div></div><div class="ordR ordQ"><h3>Чек</h3>';
- if(!o.items.length)h+='<p class="muted">Пока ничего не добавлено.</p>';
- o.items.forEach((x,i)=>h+=`<div class="row"><span>${esc(x.name)}<br><span class="small">${money(x.price)} × ${qtyText(x.qty)}</span></span><b>${money(x.price*x.qty)}</b><span class="actions"><button onclick="changeItem('quick','',${i},-1)">−</button><button class="qty" onclick="setQty('quick','',${i})">${qtyText(x.qty)}</button><button onclick="changeItem('quick','',${i},1)">+</button><button class="danger" onclick="delItem('quick','',${i})">✕</button></span></div>`);
- if(o.items.length)h+=`<div class="tot"><b>Итого: ${money(total(o))}</b></div>`;
- h+='</div></div></div>';
- // последние быстрые чеки смены: ошибся кнопкой — отменить сразу, не ища в истории
- let from=shiftFrom();
- let mine=db.orders.map((r,i)=>({r,i})).filter(x=>x.r.type==='quick'&&!x.r.void&&new Date(x.r.time)>=from);
- if(mine.length){
-  let s=mine.reduce((a,x)=>a+x.r.total,0);
-  h+=`<div class="panel"><h3>Быстрые продажи за смену <span class="small">${mine.length} чек. · ${money(s)}</span></h3>`;
-  mine.slice(-5).reverse().forEach(({r,i})=>{
-   let t=new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
-   h+=`<div class="row"><span>${r.items.map(x=>esc(x.name)+(x.qty!==1?' × '+qtyText(x.qty):'')).join(', ')}<br><span class="small">${t} · №${r.num} · ${esc(r.pay)}${r.late?' · дописано при закрытии':''}</span></span><b>${money(r.total)}</b><button class="danger" onclick="quickUndo(${i})">✕</button></div>`;
-  });
-  h+='</div>';
- }
- h+='<div class="pad"></div>';
- setOrdHtml(document.getElementById('quick'),h);
- quickBar();
-}
-function quickAdd(mi){quickMsg='';addItem('quick','',mi)}
-// внизу: сумма и сразу способы оплаты — одно нажатие закрывает чек
-function quickBar(){
- let bar=document.getElementById('bar'), o=quickOrder();
- if(document.getElementById('quick').classList.contains('hidden')||!o.items.length){
-  bar.classList.add('hidden');
-  document.querySelector('.wrap').style.paddingBottom='';
-  return;
- }
- let n=o.items.reduce((s,x)=>s+x.qty,0);
- bar.innerHTML=`<span><span class="s">${qtyText(n)} шт.</span><br><span class="m">${money(total(o))}</span></span>`+
-  `<span class="actions"><button onclick="quickClear()">✕</button>`+
-  PAYS.map(p=>`<button class="primary" onclick="quickPay('${p}')">${p}</button>`).join('')+'</span>';
- bar.classList.remove('hidden');
- padUnderBar();
-}
-function quickClear(){
- if(!quickOrder().items.length)return;
- if(!confirm('Очистить быструю продажу?'))return;
- db.quick={items:[],started:new Date().toISOString()};save();quickScreen();
-}
-function quickPay(pay){
- let o=quickOrder();if(!o.items.length)return;
- let sub=total(o);
- let rec={num:db.counter++,type:'quick',id:'',label:'Быстрая продажа',items:o.items,subtotal:sub,discount:0,total:sub,courier:0,pay,time:new Date().toISOString()};
- db.orders.push(rec);
- stockApply(rec.items,-1);
- db.quick={items:[],started:new Date().toISOString()};
- save();
- quickMsg=`✓ Чек №${rec.num} · ${money(rec.total)} · ${esc(pay)}`;
- if(db.settings.printReceipt)printReceipt(rec,false);
- quickScreen();
- window.scrollTo(0,0);              // подтверждение и начало меню — наверху
-}
-function quickUndo(i){
- let r=db.orders[i];if(!r||r.void)return;
- if(!confirm('Отменить чек №'+r.num+' на '+money(r.total)+'?\n\n'+r.items.map(x=>x.name+' × '+qtyText(x.qty)).join('\n')+'\n\nОн останется в истории как аннулированный, порции вернутся на остаток.'))return;
- r.void={at:new Date().toISOString(),reason:'отменено в быстрой продаже'};
- stockApply(r.items,+1);
- save();quickMsg='Чек №'+r.num+' отменён.';quickScreen();
-}
-
 /* ---------- ПОДСКАЗКА ОТ КАЗАНА ----------
    При закрытии смены официант считает, сколько реально осталось у блюд с остатком
    (казан плова, лепёшки, напитки). По кассе должно было остаться столько-то;
@@ -1819,7 +1733,7 @@ function kazanMissing(){return kazanRows().filter(r=>r.diff>0)}
 function kazanBlock(){
  let rows=kazanRows();
  let h='<div class="sect">🍲 Что осталось на кухне</div>';
- if(!rows.length)return h+'<p class="small">Касса подскажет непробитые порции, если утром ставить остаток: «🍽️ Меню» → 📦 у плова, лепёшек, напитков. Сейчас остаток не ведётся ни у одного блюда.</p>';
+ if(!rows.length)return h+'<p class="small">Касса подскажет непробитые порции, если утром отметить в «➕ Пополнить», сколько приготовили плова, лепёшек, сколько принесли напитков. Сейчас остаток не ведётся ни у одного блюда.</p>';
  h+='<p class="small">Посчитайте, сколько осталось на самом деле, и нажмите на число. Если меньше, чем по кассе, — значит продали и не пробили.</p>';
  rows.forEach(r=>{
   let st=r.fact===undefined?'':r.diff>0?`<br><span class="small" style="color:#dc2626">не пробито ${qtyText(r.diff)} × ${money(r.m.p)} = ${money(r.diff*r.m.p)}</span>`
@@ -1974,86 +1888,100 @@ function forecastText(dish){
  return t+`: <b>${kazanAdvice(f.est+pre,kz.size)}</b>`;
 }
 
-/* --- утро: «Что сварили сегодня?» --- */
-function cookAsked(){return localStorage.getItem('pilaf_cook_asked')===dayKey()}
-function maybeAskCook(){
- let h=new Date().getHours();
- if(h<6||h>=15||cookAsked()||!kazanDishes().length)return;
- if(kazanDishes().some(m=>dayLog(m.n,dayKey(),'cook').length))return;   // второй телефон уже отметил
- if(document.getElementById('cookbox'))return;
- cookDialog();
-}
-/* Кнопка «Что сварили сегодня» (Рашид 26.12.2026: «чтобы всегда можно было открыть и добавить блюда, которые
-   приготовили») — на «Столах» и в «Меню», весь день. Кроме казанных блюд — любое другое блюдо меню. */
+/* ---------- ПОПОЛНИТЬ ----------
+   Рашид 26.12.2026: «создай пополнить и там внутри сделать как меню копию, только там пускай добавляют блюда,
+   которые приготовили, от 1 штуки до казана, например 20 штук». Карточки — как в заказе стола; нажал блюдо,
+   выбрал сколько — порции прибавились к остатку на всех устройствах. Заменяет окно «Что сварили сегодня».
+   Каждое пополнение — запись в общем учёте дня (cook — первое за день, add — следующие). */
+const WHOLE=20;                                            // у блюд без своего казана крупная кнопка — 20 порций
+function madeWord(m){return m.c==='Напитки'?'принесли':'приготовили'}
 function cookedList(){return db.menu.filter(m=>cookedToday(m.n)>0)}
-function cookSummary(){let a=cookedList();return a.length?a.map(m=>esc(m.n)+' '+qtyText(cookedToday(m.n))).join(' · '):'пока ничего не отметили'}
-function cookBtn(){return `<button class="cookbtn" onclick="cookDialog()">🍲 Что сварили сегодня<span class="small cooksum">${cookSummary()}</span></button>`}
-function cookBtnRefresh(){
- document.querySelectorAll('.cooksum').forEach(e=>{e.innerHTML=cookSummary()});
- if(curView)viewSig=viewSigOf(curView.sec);
-}
-let cookMore=false;
-function cookOther(){cookMore=!cookMore;cookDialog()}
-// ошиблись — убрать последнюю сегодняшнюю отметку, порции снимаются с остатка
-function cookUndo(i){
- let m=db.menu[i],r=dayLog(m.n,dayKey()).filter(r=>r.ev==='cook'||r.ev==='add').pop();
- if(!r||!confirm('Убрать последнюю отметку: «'+m.n+'» — '+qtyText(r.qty)+'?\n\nОстаток уменьшится на столько же.'))return;
- syncDel('d',r);db.daylog.splice(db.daylog.indexOf(r),1);
- if(stockOf(m)!==null)m.st=roundQty((+m.st||0)-r.qty);
- save();cookDialog();
-}
-function cookDialog(){
- let old=document.getElementById('cookbox'),top=old?old.firstChild.scrollTop:0;if(old)old.remove();else cookMore=false;
- let box=document.createElement('div');box.id='cookbox';box.className='cookbox';
- box.onclick=e=>{if(e.target===box)cookDone()};
- let h='<div class="ccard"><h2>🍲 Что сварили сегодня?</h2><p class="small">Касса посчитает остаток и в 15:30 подскажет, нужен ли второй казан. Казанов в кафе 3.</p>'+
-  (kazanDishes().some(m=>dayLog(m.n).length)?'':'<p class="small muted">Пока подсказки примерные — по истории продаж. Когда касса неделю-две поучитывает «сварили / осталось / закончилось», станут точнее.</p>');
- let undo=(i,done)=>`<br><span class="small" style="color:#166534">✓ сварили ${qtyText(done)}</span> <button style="padding:5px 9px;font-size:13px" onclick="cookUndo(${i})">↩ убрать</button>`;
- kazanDishes().forEach(m=>{
-  let i=db.menu.indexOf(m),kz=KAZAN[m.n],done=cookedToday(m.n);
-  h+=`<div class="crow"><div><b>${esc(m.n)}</b> <span class="small">казан ${kz.size} порц., варится ${String(kz.cook).replace('.',',')} ч</span><br><span class="small">${forecastText(m.n)}</span>`+
-     (done?undo(i,done):'')+`</div><div class="actions">`+
-     `<button onclick="cookSet(${i},${kz.size})">1 казан</button><button onclick="cookSet(${i},${kz.size/2})">½</button>`+
-     `<button onclick="cookPad(${i})">своё</button></div></div>`;
+function refillLog(){return dayLog(null,dayKey()).filter(r=>r.ev==='cook'||r.ev==='add').sort((a,b)=>a.time<b.time?1:-1)}
+let refillTips=null;                                       // подсказка «сколько варить» открыта или закрыта вручную
+function renderRefill(){
+ hideBar();
+ let log=refillLog(),open=refillTips===null?new Date().getHours()<15:refillTips;
+ let h='<div class="panel"><h2>➕ Пополнить</h2><p class="small muted">Приготовили или принесли ещё — нажмите блюдо и выберите сколько. Касса прибавит к остатку на всех устройствах.</p>';
+ let tips=kazanDishes();
+ if(tips.length)h+=`<details ${open?'open':''} style="margin-bottom:10px"><summary onclick="event.preventDefault();refillTips=!this.parentNode.open;show('refill')"><b>📊 Сколько варить сегодня</b></summary>`+
+  tips.map(m=>`<div class="small" style="margin-top:6px"><b>${esc(m.n)}</b> (казан ${KAZAN[m.n].size}): ${forecastText(m.n)}</div>`).join('')+'</details>';
+ h+='<div class="grid dgrid">';
+ menuInOrder().forEach(({m,i})=>{
+  let ph=dishPhoto(m),free=freeQty(m.n),made=cookedToday(m.n),st=stockOf(m)!==null;
+  h+=`<div class="card item" onclick="refillDish(${i})">`+
+     (ph?`<img class="ph" src="${ph}" alt="" loading="lazy" onerror="this.remove()">`:'')+
+     `<b>${esc(m.n)}</b><span class="left${st&&free<=0?' zero':''}">${st?(free>0?'осталось '+qtyText(free):'закончилось'):'не считаем'}</span>`+
+     (made?`<span class="made">+${qtyText(made)} сегодня</span>`:'')+'</div>';
  });
- // остальные блюда: отмеченные сегодня видны сразу, прочие — по кнопке; напитки не варят, их пополняют в «Меню»
- cookedList().filter(m=>!KAZAN[m.n]).forEach(m=>{
-  let i=db.menu.indexOf(m);
-  h+=`<div class="crow"><div><b>${esc(m.n)}</b>${undo(i,cookedToday(m.n))}</div><div class="actions"><button onclick="cookPad(${i})">➕ ещё</button></div></div>`;
- });
- let rest=menuInOrder().filter(x=>!KAZAN[x.m.n]&&x.m.c!=='Напитки'&&!cookedToday(x.m.n));
- if(rest.length)h+=`<div class="crow"><button style="width:100%" onclick="cookOther()">➕ Другое блюдо ${cookMore?'▲':'▼'}</button>`+
-  (cookMore?'<div class="actions">'+rest.map(x=>`<button onclick="cookPad(${x.i})">${esc(x.m.n)}</button>`).join('')+'</div>':'')+'</div>';
- h+='<div class="actions" style="margin-top:10px"><button class="primary" onclick="cookDone()">Готово</button></div></div>';
- box.innerHTML=h;document.body.appendChild(box);box.firstChild.scrollTop=top;
- cookBtnRefresh();
+ h+='</div></div><div class="panel"><h3>Добавлено сегодня</h3>';
+ if(!log.length)h+='<p class="muted">Пока ничего не добавили.</p>';
+ log.forEach(r=>h+=`<div class="row"><span>${esc(r.dish)} <b>+${qtyText(r.qty)}</b><br><span class="small">${new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><button onclick="refillUndo('${esc(r.uid)}')">↩ убрать</button></div>`);
+ h+='</div>';
+ document.getElementById('refill').innerHTML=h;
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('cookbox')&&!padState)cookDone()});
-function cookDone(){localStorage.setItem('pilaf_cook_asked',dayKey());let b=document.getElementById('cookbox');if(b)b.remove();cookBtnRefresh()}
-function cookSet(i,q){
- let m=db.menu[i];if(!m)return;q=roundQty(q);
- let today=dayKey(),first=!dayLog(m.n,today,'cook').length,fresh=first;
- // остаток обнуляем только у казанных блюд утром: вчерашнее не переносим. Остальное (манты, выпечка) — прибавляем.
- if(!KAZAN[m.n])fresh=stockOf(m)===null;
- else if(first&&(+m.st||0)>0&&soldToday(m.n)>0)   // отмечают посреди дня: остаток уже сегодняшний, молча стирать нельзя
-  fresh=!confirm('«'+m.n+'» сегодня уже продавали, можно продать ещё '+qtyText(freeQty(m.n))+'.\n\n«ОК» — прибавить '+qtyText(q)+', станет '+qtyText(freeQty(m.n)+q)+'.\n«Отмена» — старое закончилось, в продаже только '+qtyText(q)+'.');
- // вчерашний остаток, если вечером его не отметили: в учёт как «осталось», в остаток не переносим — варят заново
- if(fresh&&stockOf(m)!==null&&(+m.st||0)>0){
-  let prev=dayLog(m.n).filter(r=>r.ev==='cook'||r.ev==='add').map(r=>r.day).filter(d=>d<today).sort().pop();
-  if(prev&&!dayLog(m.n,prev,'left').length){db.daylog.push({uid:'d'+Date.now().toString(36)+'p',day:prev,dish:m.n,ev:'left',qty:roundQty(+m.st),thrown:1,time:new Date().toISOString(),auto:1})}
+function refillDish(i){
+ let m=db.menu[i];if(!m)return;
+ let kz=KAZAN[m.n],free=freeQty(m.n);
+ numPad({title:'➕ '+(m.c==='Напитки'?'Сколько принесли':'Сколько приготовили'),name:m.n,value:1,unit:'шт',quick:[1,2,3,5,10],
+  big:kz?[{t:'½ казана · '+padNum(kz.size/2),v:kz.size/2},{t:'1 казан · '+kz.size,v:kz.size}]:[{t:WHOLE+' шт',v:WHOLE}],
+  decimals:1,maxWhole:3,round:roundQty,
+  hint:stockOf(m)===null?'Остаток этого блюда ещё не считали — касса начнёт считать с этого числа.':'Сейчас можно продать: '+qtyText(free)+'. Касса прибавит.',
+  onOk:function(v){if(v>0)refillTry(m.n,v)}});
+}
+/* Казанное блюдо отмечают первый раз за день, а остаток есть: он вчерашний или введён руками.
+   Молча ни прибавлять, ни стирать нельзя — спрашиваем. */
+function refillTry(name,q){
+ let m=menuByName(name),free=m?freeQty(name):0;if(!m)return;
+ if(!KAZAN[name]||stockOf(m)===null||free<=0||dayLog(name,dayKey(),'cook').length)return refillAdd(name,q,false);
+ askBox('«'+name+'»: в остатке ещё '+qtyText(free),'Что с ними делать?',[
+  ['➕ Прибавить — станет '+qtyText(roundQty(free+q)),()=>refillAdd(name,q,false),'primary'],
+  ['Старое закончилось — в продаже '+qtyText(q),()=>refillAdd(name,q,true),'']]);
+}
+function refillAdd(name,q,fresh){
+ let m=menuByName(name);if(!m)return;
+ q=roundQty(q);if(!(q>0))return;
+ let today=dayKey(),st=stockOf(m),x={};
+ if(KAZAN[name]&&freeQty(name)<=0)fresh=true;             // старых порций нет: новые — целиком в продажу
+ if(st===null)x.n0=1;                                     // остаток не вели — «убрать» вернёт как было
+ if(fresh&&st>0&&freeQty(name)>0){                         // старое закончилось: записать вчерашним «осталось»
+  let prev=dayLog(name).filter(r=>r.ev==='cook'||r.ev==='add').map(r=>r.day).filter(d=>d<today).sort().pop();
+  if(prev&&!dayLog(name,prev,'left').length)db.daylog.push({uid:'d'+Date.now().toString(36)+'p',day:prev,dish:name,ev:'left',qty:roundQty(st),thrown:1,time:new Date().toISOString(),auto:1});
  }
- m.st=roundQty((fresh?0:(+m.st||0))+q);
- if(fresh)m.st=roundQty(m.st+reservedQty(m.n));         // уже набранное в открытых заказах — из нового казана
- logDay(m.n,first?'cook':'add',q);
- save();
- if(document.getElementById('cookbox'))cookDialog();
- toast('«'+m.n+'»: сварили '+qtyText(q)+', можно продать '+qtyText(freeQty(m.n)));
+ // уже набранное в открытых заказах при новом счёте берётся из новых порций
+ let now=roundQty(fresh||st===null?q+reservedQty(name):st+q);
+ if(st!==null&&roundQty(now-st)!==q)x.d=Math.round((now-st)*2)/2;   // насколько остаток изменился на самом деле — для «убрать»
+ m.st=now;
+ logDay(name,dayLog(name,today,'cook').length?'add':'cook',q,x);
+ save();redrawView();
+ toast('«'+name+'» +'+qtyText(q)+' → можно продать '+qtyText(freeQty(name)));
 }
-function cookPad(i){
- let m=db.menu[i];
- numPad({title:'Сколько сварили',name:m.n,value:0,unit:'шт',quick:[5,10,15,20,30],decimals:1,maxWhole:3,round:roundQty,
-  hint:KAZAN[m.n]?'Порций в казане: '+KAZAN[m.n].size:stockOf(m)===null?'Остаток этого блюда ещё не считали — касса начнёт считать с этого числа.':'Сейчас можно продать: '+qtyText(freeQty(m.n))+'. Касса прибавит.',onOk:function(v){if(v>0)cookSet(i,v)}});
+// ошиблись — убрать пополнение: порции снимаются с остатка
+function refillUndo(uid){
+ let r=(db.daylog||[]).find(x=>x.uid===uid);if(!r)return redrawView();
+ if(!confirm('Убрать «'+r.dish+' +'+qtyText(r.qty)+'»?\n\nОстаток вернётся, каким был до этого пополнения.'))return;
+ let m=menuByName(r.dish),more=dayLog(r.dish,r.day).some(x=>x!==r&&(x.ev==='cook'||x.ev==='add'));
+ syncDel('d',r);db.daylog.splice(db.daylog.indexOf(r),1);
+ if(m&&stockOf(m)!==null)m.st=r.n0&&!more?null:roundQty((+m.st||0)-(r.d!==undefined?r.d:r.qty));
+ save();redrawView();
 }
+// окно с вопросом и своими кнопками; Esc и нажатие мимо — отмена, ничего не меняется
+function askBox(title,text,acts){
+ askClose();
+ let b=document.createElement('div');b.id='askbox';b.className='cookbox';b.onclick=e=>{if(e.target===b)askClose()};
+ b.innerHTML=`<div class="ccard"><h2>${esc(title)}</h2><p>${esc(text)}</p><div style="display:grid;gap:8px">`+
+  acts.map((a,k)=>`<button class="${a[2]}" data-k="${k}">${esc(a[0])}</button>`).join('')+'<button data-k="x">Отмена</button></div></div>';
+ b.querySelectorAll('button').forEach(e=>e.onclick=()=>{let a=acts[e.dataset.k];askClose();if(a)a[1]()});
+ document.body.appendChild(b);b.querySelector('button').focus();
+}
+function askClose(){let b=document.getElementById('askbox');if(b)b.remove()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')askClose()});
+/* Утром на «Столах» — напоминание, пока ничего не отметили. Крестик убирает его до завтра на этом устройстве. */
+function refillReminder(){
+ let h=new Date().getHours();
+ if(h<6||h>=15||localStorage.getItem('pilaf_cook_asked')===dayKey()||cookedList().length)return '';
+ return '<div class="rem"><button class="cookbtn" onclick="show(\'refill\')">🍲 Отметьте, что приготовили сегодня<span class="small">откроется «➕ Пополнить»</span></button><button class="x" aria-label="Убрать напоминание" onclick="refillLater()">✕</button></div>';
+}
+function refillLater(){localStorage.setItem('pilaf_cook_asked',dayKey());show('tables')}
 
 /* --- закончилось: отметка времени (один раз за день) --- */
 function noteOut(m){
@@ -2088,21 +2016,21 @@ function cookLeftovers(){
 
 /* --- площадки: продано через Meituan / Ele.me / JD / Douyin (денег в кассу нет, остаток уменьшается) --- */
 function platScreen(){
- setSection('quick');
+ setSection('delivery');
  let h='<div class="panel"><h2>🛵 Продано на площадке</h2><p class="small muted">Заказы Meituan, Ele.me, JD, Douyin: нажмите блюдо и сколько порций. Деньги в кассу не идут — нужно, чтобы касса знала, сколько всего продано, и правильно советовала, сколько варить.</p>'+
   '<div class="actions" style="margin-bottom:10px"><button class="primary" onclick="rcptPick()">📷 Чек по фото — касса сама найдёт блюда</button></div>'+
-  '<input type="file" id="rcptFile" accept="image/*" style="display:none" onchange="rcptFile(this)">'+
   '<div class="grid dgrid">';
  menuInOrder().forEach(({m,i})=>{
   let t=dayLog(m.n,dayKey(),'plat').reduce((s,r)=>s+r.qty,0);
   h+=`<div class="card item ${t?'has':''}" onclick="platAdd(${i})">${t?`<span class="cnt">${qtyText(t)}</span>`:''}<b>${esc(m.n)}</b>`+
      (stockOf(m)===null?'':`<span class="left">${stockNote(m.n)}</span>`)+`</div>`;
  });
- h+='</div><div class="actions" style="margin-top:12px"><button onclick="quickScreen()">← Назад</button></div></div>';
+ h+='</div><div class="actions" style="margin-top:12px"><button onclick="show(\'delivery\')">← Назад</button></div></div>';
  let today=dayLog(null,dayKey(),'plat');
  if(today.length)h+='<div class="panel"><h3>Сегодня на площадках</h3>'+today.map((r,k)=>`<div class="row"><span>${esc(r.dish)} × ${qtyText(r.qty)} <span class="small">${r.src?esc(PLAT_NAMES[r.src]||'')+(r.seq?' #'+esc(r.seq):'')+' · ':''}${new Date(r.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><button class="danger" onclick="platDel('${esc(r.uid||'')}')">✕</button></div>`).join('')+'</div>';
- document.getElementById('quick').innerHTML=h;
+ document.getElementById('delivery').innerHTML=h;
  padUnderBar();
+ markView(['plat'],'delivery');
 }
 function platAdd(i){
  let m=db.menu[i];
@@ -2285,15 +2213,15 @@ function secondKazanHints(){
 /* --- отчёт «Заготовки по дням» --- */
 function cookReport(){
  let dishes=db.menu.filter(m=>dayLog(m.n).some(r=>KAZAN[m.n]||r.ev==='cook'||r.ev==='add'));
- if(!dishes.length)return '<div class="panel"><h3>🍲 Заготовки по дням</h3><p class="small">Учёт начнётся с первого утра: касса спросит «Что сварили сегодня?». Вечером при закрытии смены — что осталось.</p></div>';
- let h='<div class="panel"><h3>🍲 Заготовки по дням</h3><p class="small">Сварили · продали (в т. ч. площадки) · осталось · закончилось в</p>';
+ if(!dishes.length)return '<div class="panel"><h3>🍲 Пополнения по дням</h3><p class="small">Учёт начнётся с первого утра: отметьте в «➕ Пополнить», что приготовили. Вечером при закрытии смены — что осталось.</p></div>';
+ let h='<div class="panel"><h3>🍲 Пополнения по дням</h3><p class="small">Приготовили · продали (в т. ч. площадки) · осталось · закончилось в</p>';
  for(let n=0;n<14;n++){
   let d=daysAgo(n),k=dayKey(d),rows=[];
   dishes.forEach(m=>{
    let c=cookedToday(m.n,k);if(!c)return;
    let sold=soldByDay(m.n)[k]||0,pl=dayLog(m.n,k,'plat').reduce((s,r)=>s+r.qty,0),
        left=dayLog(m.n,k,'left')[0],o=dayLog(m.n,k,'out')[0];
-   rows.push(`<div class="row"><span>${esc(m.n)}<br><span class="small">сварили ${qtyText(c)} · продали ${qtyText(sold)}${pl?' (площадки '+qtyText(pl)+')':''}`+
+   rows.push(`<div class="row"><span>${esc(m.n)}<br><span class="small">${madeWord(m)} ${qtyText(c)} · продали ${qtyText(sold)}${pl?' (площадки '+qtyText(pl)+')':''}`+
     `${left?' · осталось '+qtyText(left.qty)+(left.thrown?' — выкинули':''):''}${o?' · <b>закончилось в '+new Date(o.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'</b>':''}</span></span></div>`);
   });
   if(rows.length)h+=`<div class="sect">${d.toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'short'})}</div>`+rows.join('');
@@ -2362,8 +2290,9 @@ function acceptQrOrder(o){
  db.qrSeen=db.qrSeen||[];
  if(o.id&&db.qrSeen.indexOf(o.id)>=0&&!confirm('Этот заказ уже принят.\n\nДобавить его ещё раз?'))return;
  let t=+o.t||0;
- if(!(t>=1&&t<=tables()))t=0;     // нет стола (меню без таблички) — в быструю продажу
- let cur=t?(db.open[String(t)]||{items:[],started:new Date().toISOString()}):quickOrder();
+ if(!(t>=1&&t<=tables()))t=0;     // нет стола (меню без таблички) — в «Доставку», на вынос
+ let did=t?'':'D'+Date.now();
+ let cur=t?(db.open[String(t)]||{items:[],started:new Date().toISOString()}):{label:'На вынос',items:[],started:new Date().toISOString()};
  let wasBusy=t&&db.open[String(t)]&&db.open[String(t)].items.length;
  let miss=[],noStock=[],added=0;
  (o.i||[]).forEach(function(x){
@@ -2377,7 +2306,7 @@ function acceptQrOrder(o){
   else cur.items.push({name:m.n,price:+m.p,cost:+m.k||0,qty:take});
   added++;
  });
- if(t)db.open[String(t)]=cur;
+ if(t)db.open[String(t)]=cur;else if(added)db.delivery[did]=cur;
  if(o.id){db.qrSeen.push(o.id);db.qrSeen=db.qrSeen.slice(-100)}
  save();
  let notes=[];
@@ -2388,199 +2317,10 @@ function acceptQrOrder(o){
   show('tables');orderScreen('table',String(t));
   if(wasBusy)notes.unshift('Добавлено к открытому заказу: '+tableName(t)+'.');
  }else{
-  quickMsg='📷 Заказ гостя без номера стола — проверьте и оплатите';
-  show('quick');
+  show('delivery');orderScreen('delivery',did);
+  notes.unshift('Заказ гостя без номера стола — записан в «Доставку» на вынос. Проверьте и оплатите.');
  }
  if(notes.length)alert(notes.join('\n\n'));
-}
-
-/* ---------- ПРОДАЖА ГОЛОСОМ ----------
-   Отдельная вкладка: если голос окажется неудобным, её убирают целиком —
-   кнопку в меню, секцию и этот блок, остальное не задето.
-   Распознаёт речь не касса, а клавиатура телефона (микрофон на клавиатуре):
-   встроенное распознавание браузера на Android ходит в Google, в Китае без VPN
-   его нет. Касса разбирает получившийся текст: числа и названия блюд в любом
-   падеже («два плова, лепёшку, три чая»). Перед оплатой видно, что поняла. */
-let voiceItems=[], voiceUnknown=[], voiceText='', voiceTbl=null, voiceBadTbl='';
-const V_NUM={'один':1,'одна':1,'одну':1,'одно':1,'два':2,'две':2,'три':3,'четыре':4,'пять':5,'шесть':6,
- 'семь':7,'восемь':8,'девять':9,'десять':10,'одиннадцать':11,'двенадцать':12,
- 'тринадцать':13,'четырнадцать':14,'пятнадцать':15,
- 'пол':0.5,'половина':0.5,'половину':0.5,'половинка':0.5,'половинку':0.5,'полпорции':0.5,'полторы':1.5,'полтора':1.5};
-const V_SKIP=['и','с','без','еще','ещё','порция','порции','порций','порцию','штука','штуки','штук','шт','мне','нам',
- 'пожалуйста','давай','дай','дайте','так','вот','ну','это','еще','раз','в','на','по','тоже'];
-function vNorm(s){return String(s).toLowerCase().replace(/ё/g,'е')}
-function vTokens(s){return vNorm(s).replace(/(\d),(\d)/g,'$1.$2').split(/[^a-zа-я0-9.]+/).filter(Boolean)}
-// основа слова: окончания у русских слов обычно 1–2 буквы
-function vStem(w){return w.length<=3?2:Math.max(3,w.length-2)}
-function vSame(tok,word){
- let n=0;while(n<tok.length&&n<word.length&&tok[n]===word[n])n++;
- return n>=vStem(word)&&n>=vStem(tok);
-}
-function vNumber(tok){
- if(/^\d+(\.\d+)?$/.test(tok))return +tok;
- return V_NUM[tok]===undefined?null:V_NUM[tok];
-}
-// Как ещё называют блюда вслух. Ключ — название в кассе.
-const V_EXTRA={'Котлета с жареным картофелем':['картошка'],'Абрикосовый напиток':['абрикос','урюк'],'Сок чёрной смородины':['смородиновый']};
-// Слова после «с»/«без» — уточнение («мясом», «лимоном», «газа»): одно такое слово
-// блюдо не называет, иначе «мясо» превращалось бы в «Курутоб с мясом».
-function vDishWords(m){
- let out=[],mod=false;
- vTokens(m.n).forEach(w=>{
-  if(w==='с'||w==='без'){mod=true;return}
-  if(/^[\d.]+$/.test(w)||V_SKIP.indexOf(w)>=0)return;
-  out.push({w,mod});
- });
- (V_EXTRA[m.n]||[]).forEach(w=>out.push({w:vNorm(w),mod:false}));
- return out;
-}
-// «третий стол», «стол три», «на стол 5», «столик номер 4», «улица 2», «второй стол на улице»
-const V_ORD=[['одиннадцат',11],['двенадцат',12],['тринадцат',13],['четырнадцат',14],['пятнадцат',15],
- ['перв',1],['втор',2],['трет',3],['четверт',4],['пят',5],['шест',6],['седьм',7],['восьм',8],['девят',9],['десят',10]];
-function vOrdinal(tok){if(V_NUM[tok]!==undefined)return null;for(const [st,n] of V_ORD)if(tok.indexOf(st)===0)return n;return null}
-function vTable(toks){
- for(let i=0;i<toks.length;i++){
-  let w=toks[i],isT=w.indexOf('стол')===0,isS=w.indexOf('улиц')===0;
-  if(!isT&&!isS)continue;
-  let used=[i],n=null,j=i+1;
-  // «третьему столу два плова»: порядковое перед словом «стол» — номер стола, «два» — уже про блюдо
-  if(i>0){let v=vOrdinal(toks[i-1]);if(v!==null){n=v;used.push(i-1)}}
-  if(n===null)while(j<toks.length&&['номер','на','за','в','улице','улица'].indexOf(toks[j])>=0){if(toks[j].indexOf('улиц')===0){isS=true}used.push(j);j++}
-  if(n===null&&j<toks.length){let v=vNumber(toks[j]);if(v===null)v=vOrdinal(toks[j]);if(v!==null&&v>=1&&v===Math.floor(v)){n=v;used.push(j);j++}}
-  if(n===null)continue;
-  // «… стол на улице» после номера
-  while(j<toks.length&&['на','улице','улица'].indexOf(toks[j])>=0){if(toks[j].indexOf('улиц')===0)isS=true;used.push(j);j++}
-  return {n,street:isS,used};
- }
- return null;
-}
-function voiceParse(text){
- let toks=vTokens(text);
- let tb=vTable(toks),table=null,badTable='';
- if(tb){
-  toks=toks.filter((x,ix)=>tb.used.indexOf(ix)<0);
-  let hall=+db.settings.hall||0,street=+db.settings.street||0;
-  let idx=tb.street?hall+tb.n:tb.n;
-  if(tb.street?tb.n<=street:tb.n<=hall)table=idx;
-  else badTable=(tb.street?'Улица ':'Стол ')+tb.n;
- }
- toks=toks.filter(t=>V_SKIP.indexOf(t)<0);
- let dishes=db.menu.map(m=>({m,w:vDishWords(m)})).filter(d=>d.w.length);
- let out=[],unknown=[],pend=null,i=0;
- while(i<toks.length){
-  let n=vNumber(toks[i]);
-  if(n!==null){
-   pend=n;i++;continue;          // два числа подряд — берём последнее
-  }
-  // лучшее блюдо, начинающееся с этого слова: больше совпавших слов, потом полнее совпадение
-  let best=null;
-  dishes.forEach(d=>{
-   let used=d.w.map(()=>false),k=i,hit=0,main=false;
-   while(k<toks.length){
-    let j=d.w.findIndex((x,ix)=>!used[ix]&&vSame(toks[k],x.w));
-    if(j<0)break;
-    used[j]=true;hit++;k++;
-    if(!d.w[j].mod)main=true;
-   }
-   if(!hit||!main)return;
-   let sc=[hit,hit/d.w.length,-d.w.length];
-   if(!best||sc[0]>best.sc[0]||(sc[0]===best.sc[0]&&(sc[1]>best.sc[1]||(sc[1]===best.sc[1]&&sc[2]>best.sc[2]))))
-    best={m:d.m,sc,next:k};
-  });
-  if(!best){unknown.push(toks[i]);i++;continue}
-  out.push({name:best.m.n,qty:pend===null?1:pend,pend:pend!==null});
-  pend=null;i=best.next;
- }
- // число в конце («плов два») относится к последнему блюду
- if(pend!==null&&out.length&&!out[out.length-1].pend)out[out.length-1].qty=pend;
- // одинаковые блюда — одной строкой
- let merged=[];
- out.forEach(x=>{let e=merged.find(y=>y.name===x.name);e?e.qty=roundQty(e.qty+x.qty):merged.push({name:x.name,qty:roundQty(x.qty)})});
- return {items:merged.filter(x=>x.qty>0),unknown,table,badTable};
-}
-function voiceScreen(){
- setSection('voice');
- let h='<div class="panel"><h2>🎤 Продажа голосом</h2>'+
-  '<p class="small muted">Нажмите на поле, потом на 🎤 на клавиатуре телефона и скажите заказ: «два плова, лепёшка, три чая». Назовите стол — «на третий стол», «улица два» — и заказ сразу встанет на этот стол. Без стола — оплата сразу.</p>';
- if(quickMsg)h+=`<div class="okmsg">${quickMsg}</div>`;
- h+=`<textarea id="vtext" rows="3" placeholder="два плова, лепёшка, чай" oninput="voiceInput(this.value)">${esc(voiceText)}</textarea>`+
-  '<div id="vres"></div></div><div class="pad"></div>';
- document.getElementById('voice').innerHTML=h;
- voiceRender();
-}
-function voiceInput(v){
- quickMsg='';voiceText=v;
- let r=voiceParse(v);voiceItems=r.items;voiceUnknown=r.unknown;voiceTbl=r.table;voiceBadTbl=r.badTable;
- voiceRender();
-}
-function voiceRender(){
- let box=document.getElementById('vres');if(!box)return;
- let h='';
- if(voiceTbl)h+=`<div class="vtbl">🪑 ${esc(tableName(voiceTbl))}${tableBusy(voiceTbl)?' <span class="small">— уже занят, блюда допишутся к его заказу</span>':''}</div>`;
- if(voiceBadTbl)h+=`<p class="small" style="color:#dc2626">Нет такого стола: ${esc(voiceBadTbl)}</p>`;
- if(voiceItems.length){
-  h+='<h3>Касса поняла</h3>';
-  voiceItems.forEach((x,i)=>{
-   let m=menuByName(x.name),free=freeQty(x.name);
-   h+=`<div class="row"><span><b>${esc(x.name)}</b><br><span class="small">${money(m?m.p:0)} × ${qtyText(x.qty)}${free<x.qty?' · <b style="color:#dc2626">осталось только '+qtyText(free)+'</b>':''}</span></span>`+
-      `<b>${money((m?m.p:0)*x.qty)}</b><span class="actions"><button class="qty" onclick="voiceQty(${i})">${qtyText(x.qty)}</button><button class="danger" onclick="voiceDel(${i})">✕</button></span></div>`;
-  });
- }else if(voiceText.trim())h+='<p class="muted">Пока ни одного блюда не узнала.</p>';
- if(voiceUnknown.length)h+=`<p class="small" style="color:#dc2626">Не поняла: ${voiceUnknown.map(esc).join(', ')}</p>`;
- box.innerHTML=h;
- voiceBar();
-}
-function voiceQty(i){
- let x=voiceItems[i];if(!x)return;
- qtyPad(x.name,x.qty,function(q){if(q>0)x.qty=q;else voiceItems.splice(i,1);voiceRender()},function(){voiceItems.splice(i,1);voiceRender()});
-}
-function voiceDel(i){voiceItems.splice(i,1);voiceRender()}
-function voiceSum(){return voiceItems.reduce((s,x)=>{let m=menuByName(x.name);return s+(m?m.p*x.qty:0)},0)}
-function voiceBar(){
- let bar=document.getElementById('bar');
- if(document.getElementById('voice').classList.contains('hidden')||!voiceItems.length){
-  bar.classList.add('hidden');document.querySelector('.wrap').style.paddingBottom='';return;
- }
- let n=voiceItems.reduce((s,x)=>s+x.qty,0);
- bar.innerHTML=`<span><span class="s">${qtyText(n)} шт.</span><br><span class="m">${money(voiceSum())}</span></span>`+
-  `<span class="actions"><button onclick="voiceClear()">✕</button>`+
-  (voiceTbl?`<button class="primary" onclick="voiceToTable()">На ${esc(tableName(voiceTbl))}</button>`
-   :PAYS.map(p=>`<button class="primary" onclick="voicePay('${p}')">${p}</button>`).join(''))+'</span>';
- bar.classList.remove('hidden');
- padUnderBar();
-}
-function voiceReset(){voiceText='';voiceItems=[];voiceUnknown=[];voiceTbl=null;voiceBadTbl=''}
-function voiceClear(){voiceReset();voiceScreen()}
-// заказ на стол: стол становится занятым, оплата — потом, как обычно со стола
-function voiceToTable(){
- let t=voiceTbl;if(!t||!voiceItems.length)return;
- let short=voiceItems.filter(x=>freeQty(x.name)<x.qty).map(x=>x.name);
- if(short.length&&!confirm('По остатку не хватает: '+short.join(', ')+'.\n\nВсё равно поставить на стол?'))return;
- let k=String(t),was=!!db.open[k],cur=db.open[k]||{items:[],started:new Date().toISOString()};
- voiceItems.forEach(x=>{
-  let m=menuByName(x.name);if(!m)return;
-  let ex=cur.items.find(y=>y.name===m.n&&y.price===+m.p&&!y.note);
-  if(ex)ex.qty=roundQty(ex.qty+x.qty);
-  else cur.items.push({name:m.n,price:+m.p,cost:+m.k||0,qty:x.qty});
- });
- db.open[k]=cur;save();
- quickMsg=`✓ ${esc(tableName(k))}: ${was?'дописано к заказу':'заказ открыт'} · ${money(total(cur))} <button class="primary" onclick="openTable('${k}')">Открыть стол</button>`;
- voiceReset();voiceScreen();window.scrollTo(0,0);
-}
-function voicePay(pay){
- if(!voiceItems.length)return;
- let short=voiceItems.filter(x=>freeQty(x.name)<x.qty).map(x=>x.name);
- if(short.length&&!confirm('По остатку не хватает: '+short.join(', ')+'.\n\nВсё равно пробить?'))return;
- let items=voiceItems.map(x=>{let m=menuByName(x.name);return {name:x.name,price:+m.p,cost:+m.k||0,qty:x.qty}});
- let sum=items.reduce((s,x)=>s+x.price*x.qty,0);
- let rec={num:db.counter++,type:'quick',id:'',label:'Быстрая продажа (голос)',voice:true,items,subtotal:sum,discount:0,total:sum,courier:0,pay,time:new Date().toISOString()};
- db.orders.push(rec);
- stockApply(items,-1);
- save();
- quickMsg=`✓ Чек №${rec.num} · ${money(sum)} · ${esc(pay)}`;
- if(db.settings.printReceipt)printReceipt(rec,false);
- voiceReset();
- voiceScreen();window.scrollTo(0,0);
 }
 
 /* ---------- СВОЯ ЦИФРОВАЯ ПАНЕЛЬ ---------- */
@@ -2592,7 +2332,7 @@ function numPad(o){
  padState={
   title:o.title, name:o.name||'', hint:o.hint||'', unit:o.unit||'',
   quick:o.quick||[], decimals:o.decimals===undefined?1:o.decimals, maxWhole:o.maxWhole||3,
-  round:o.round||(v=>+v||0), onOk:o.onOk, onRemove:o.onRemove, removeLabel:o.removeLabel,
+  big:o.big||[], round:o.round||(v=>+v||0), onOk:o.onOk, onRemove:o.onRemove, removeLabel:o.removeLabel,
   v:padNum(o.value), fresh:true
  };
  renderPad();
@@ -2614,6 +2354,7 @@ function renderPad(){
   `<div class="pv">${esc(p.v||'0')}${p.unit?`<span class="pu">${esc(p.unit)}</span>`:''}</div>`+
   (p.hint?`<div class="ph">${esc(p.hint)}</div>`:'')+
   (quick?`<div class="quick">${quick}</div>`:'')+
+  (p.big.length?`<div class="big">${p.big.map(b=>`<button onclick="padQuick(${b.v})">${esc(b.t)}</button>`).join('')}</div>`:'')+
   `<div class="keys">${keys}</div>`+
   `<div class="acts${p.onRemove?'':' two'}">${acts}</div></div>`;
 }
@@ -2842,7 +2583,8 @@ function renderDelivery(){
  let ids=Object.keys(db.delivery);
  if(!ids.length)h+='<p class="muted">Нет открытых заказов.</p>';
  ids.forEach(id=>h+=`<div class="row"><span>${esc(db.delivery[id].label||id)}<br><span class="small">${since(db.delivery[id].started)}</span></span><b>${money(total(db.delivery[id]))}</b><button onclick="orderScreen('delivery','${esc(id)}')">Открыть</button></div>`);
- h+='</div>';
+ h+='</div><div class="panel"><h3>🛵 Площадки: Meituan, Ele.me, JD, Douyin</h3><p class="small muted">Отметьте, что продали на площадке, — остаток уменьшится. Деньги в кассу не идут.</p><div class="actions">'+
+  '<button class="primary" onclick="rcptPick()">📷 Чек по фото</button><button onclick="platScreen()">🛵 Отметить вручную</button></div></div>';
  document.getElementById('delivery').innerHTML=h;
 }
 
@@ -2853,7 +2595,7 @@ function orderKind(o){
  if(o.type==='quick')return'quick';
  return String(o.label||orderName(o)).startsWith('Улица')?'street':'hall';
 }
-const KINDS={hall:{t:'🏠 Зал',c:'b-hall'},street:{t:'☀️ Улица',c:'b-street'},deliv:{t:'🚚 Доставка',c:'b-deliv'},quick:{t:'⚡ Быстро',c:'b-quick'}};
+const KINDS={hall:{t:'🏠 Зал',c:'b-hall'},street:{t:'☀️ Улица',c:'b-street'},deliv:{t:'🚚 Доставка',c:'b-deliv'},quick:{t:'📝 Без стола',c:'b-quick'}};
 function setHistFilter(f){histFilter=f;renderHistory()}
 function renderHistory(){
  hideBar();
@@ -2864,7 +2606,7 @@ function renderHistory(){
  // сортируем по времени, а не по порядку в базе — после импорта бэкапа он может не совпадать
  let list=(f==='all'?all:all.filter(x=>x.k===f)).sort((a,b)=>new Date(b.o.time)-new Date(a.o.time));
 
- let tabs=[['all','Все'],['hall','🏠 Зал'],['street','☀️ Улица'],['deliv','🚚 Доставка'],['quick','⚡ Быстро']];
+ let tabs=[['all','Все'],['hall','🏠 Зал'],['street','☀️ Улица'],['deliv','🚚 Доставка'],...(cnt.quick||f==='quick'?[['quick','📝 Без стола']]:[])];
  let h='<div class="panel"><h2>История заказов</h2><div class="cats">'+
   tabs.map(([k,t])=>`<button class="${f===k?'on':''}" onclick="setHistFilter('${k}')">${t} <span class="small">${cnt[k]}</span></button>`).join('')+
   '</div>';
@@ -2943,20 +2685,16 @@ function restoreOrder(i){
  if(o.type==='table'){
   if(db.open[o.id])return alert(orderName(o)+' сейчас занят другим заказом. Сначала закройте или перенесите его.');
   db.open[o.id]={items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,started:new Date().toISOString()};
- }else if(o.type==='quick'){
-  if(quickOrder().items.length)return alert('В быстрой продаже сейчас набран другой заказ. Сначала оплатите или очистите его.');
-  db.quick={items:JSON.parse(JSON.stringify(o.items)),started:new Date().toISOString()};
-  quickMsg='';
  }else{
   let nid='D'+Date.now();
-  db.delivery[nid]={items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,courier:+o.courier||0,started:new Date().toISOString()};
+  db.delivery[nid]={...(o.type==='quick'?{label:'Без стола'}:{}),items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,courier:+o.courier||0,started:new Date().toISOString()};
  }
  o.void={at:new Date().toISOString(),reason:'возврат в работу'};
  // порции вернулись на остаток и тут же снова заняты открытым заказом — иначе вычлись бы дважды
  stockApply(o.items,+1);
  save();
  alert('Заказ снова открыт. Чек №'+(o.num||'')+' аннулирован.');
- show(o.type==='table'?'tables':o.type==='quick'?'quick':'delivery');
+ show(o.type==='table'?'tables':'delivery');
 }
 // себестоимость заказа — по ценам, зафиксированным в момент продажи
 function orderCost(o){return (o.items||[]).reduce((s,x)=>s+(+x.cost||0)*x.qty,0)}
@@ -3066,7 +2804,7 @@ function renderReports(){
  let ds=live.filter(o=>o.type==='delivery').reduce((a,o)=>a+o.total,0);
  let qs=live.filter(o=>o.type==='quick').reduce((a,o)=>a+o.total,0);
  h+=`<div class="row"><span>Доставка</span><b>${money(ds)}</b></div>`+
-  (qs?`<div class="row"><span>⚡ Быстрая продажа</span><b>${money(qs)}</b></div>`:'')+'</div>';
+  (qs?`<div class="row"><span>📝 Без стола (дописано при закрытии смены)</span><b>${money(qs)}</b></div>`:'')+'</div>';
  h+=cookReport();
  if(db.shifts.length){
   h+='<div class="panel"><h3>Закрытые смены</h3>';
@@ -3835,16 +3573,8 @@ function renderMenu(){
  let cats=[...new Set(db.menu.map(m=>m.c||'Прочее'))].sort((a,b)=>catRank(a)-catRank(b));
  let miss=missingCost();
  let h='';
- let tracked=db.menu.map((m,i)=>({m,i})).filter(x=>stockOf(x.m)!==null);
- if(tracked.length){
-  h+='<div class="panel"><h2>📦 Остатки сейчас</h2><p class="small">Сварили или принесли ещё — нажмите «➕», касса прибавит к тому, что есть.</p>';
-  tracked.forEach(({m,i})=>{let f=freeQty(m.n);
-   h+=`<div class="row"><span><b>${esc(m.n)}</b><br><span class="small" style="color:${f>0?'#166534':'#dc2626'}">${f>0?'можно продать '+qtyText(f):'закончилось'}${reservedQty(m.n)?' · в заказах '+qtyText(reservedQty(m.n)):''}</span></span>`+
-      `<button class="primary" onclick="addStock(${i})">➕ пополнить</button></div>`});
-  h+='</div>';
- }
  if(miss.can)h+=`<div class="warn">⚠️ В уже пробитых чеках у <b>${miss.can}</b> позиций себестоимость не проставлена — они были проданы до того, как вы её заполнили. Из-за этого прибыль за те дни завышена.<br><button class="primary" style="margin-top:8px" onclick="recalcCosts()">Проставить себестоимость в прошлых заказах</button></div>`;
- h+=cookBtn()+'<div class="panel"><h2>Управление меню</h2>'+
+ h+='<div class="panel"><h2>Управление меню</h2>'+
   '<label>Название блюда</label><input id="mn" placeholder="Например: Плов">'+
   '<label>Цена продажи ¥</label>'+padField('mp','money','Цена продажи','40')+
   '<label>Себестоимость ¥ <span class="small">во сколько блюдо обходится кафе</span></label>'+padField('mk','money','Себестоимость','0')+
@@ -3852,7 +3582,7 @@ function renderMenu(){
   '<label>Категория</label><input id="mc" list="catlist" placeholder="Основные">'+
   '<datalist id="catlist">'+cats.map(c=>`<option value="${esc(c)}">`).join('')+'</datalist>'+
   '<button class="primary" onclick="addMenu()">Добавить в меню</button><hr>'+
-  '<p class="small muted">У каждого блюда ниже есть кнопка <b>📦</b> — это остаток: сколько порций есть сейчас. <b>➕ пополнить</b> — прибавить к остатку (сварили ещё казан, принесли напитки). Когда порции кончатся, блюдо станет серым и его нельзя будет пробить. Пусто — остаток не считаем.<br><b>📝 состав</b> — что входит в блюдо: гость увидит это в меню, когда нажмёт на блюдо.</p>';
+  '<p class="small muted">У каждого блюда ниже есть кнопка <b>📦</b> — исправить остаток: сколько порций есть сейчас. Сварили ещё или принесли напитки — это в разделе <b>➕ Пополнить</b>, касса прибавит сама. Когда порции кончатся, блюдо станет серым и его нельзя будет пробить. Пусто — остаток не считаем.<br><b>📝 состав</b> — что входит в блюдо: гость увидит это в меню, когда нажмёт на блюдо.</p>';
  cats.forEach(c=>{
   h+=`<h3>${esc(c)}</h3>`;
   db.menu.forEach((m,i)=>{
@@ -3863,7 +3593,6 @@ function renderMenu(){
       (ph?`<img class="mph" src="${ph}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;noph&quot;>🍽️</div>'">`:'<div class="noph">🍽️</div>')+
       `<span class="txt">${esc(m.n)} — <b class="price">${money(m.p)}</b><br><span class="small">${k?`себестоимость ${money(k)} · прибыль ${money(marg)} (${pct}%)`:'⚠️ себестоимость не указана'}</span>${stockOf(m)===null?'':`<br><span class="small" style="color:${freeQty(m.n)>0?'#166534':'#dc2626'}">📦 ${freeQty(m.n)>0?'осталось '+qtyText(freeQty(m.n)):'закончилось'}${reservedQty(m.n)?' · занято в заказах '+qtyText(reservedQty(m.n)):''}</span>`}${m.desc?`<br><span class="small muted">📝 ${esc(m.desc)}</span>`:''}</span>`+
       `<span class="actions"><button class="${stockOf(m)===null?'':'blue'}" onclick="setStock(${i})">📦 ${stockOf(m)===null?'остаток':qtyText(freeQty(m.n))}</button>`+
-      (stockOf(m)===null?'':`<button class="primary" onclick="addStock(${i})">➕ пополнить</button>`)+
       `<button class="${m.desc?'blue':''}" onclick="setDesc(${i})">📝 состав</button>`+
       `<button onclick="pickPhoto(${i})">📷</button>`+
       (m.img?`<button onclick="dropPhoto(${i})">✕ фото</button>`:'')+
@@ -3918,29 +3647,11 @@ function addMenu(){
  db.menu.push({n,p:+p,c,k:Math.max(0,+k||0),st:st===''?'':roundQty(st),img:''});save();renderMenu();
 }
 // остаток задаётся той же панелью, что и порции: без клавиатуры телефона
-/* Пополнение в течение дня (Рашид 18.12.2026: «чтобы можно было пополнять в течение дня»).
-   Не «поставить число», а ПРИБАВИТЬ к тому, что есть: сварили второй казан — +20, принесли напитки — +12.
-   Общая база складывает пополнения с продажами на втором телефоне, ничего не теряется. */
 // короткая всплывающая надпись внизу экрана на 2,5 с
 function toast(t){
  let e=document.createElement('div');e.textContent=t;
- e.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#166534;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:9999;max-width:90vw;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+ e.style.cssText='position:fixed;left:50%;top:64px;pointer-events:none;transform:translateX(-50%);background:#166534;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:9999;max-width:90vw;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)';
  document.body.appendChild(e);setTimeout(()=>e.remove(),2500);
-}
-function addStock(i,after){
- let m=db.menu[i];
- if(!m)return;
- if(stockOf(m)===null)return setStock(i);
- let now=freeQty(m.n);
- numPad({title:'➕ Пополнить остаток',name:m.n,value:0,unit:'шт',
-  quick:[1,5,10,20,50],decimals:1,maxWhole:4,round:roundQty,
-  hint:'Сейчас можно продать: '+qtyText(now)+'. Введите, сколько добавилось — касса прибавит.',
-  onOk:function(v){
-   v=roundQty(v);
-   if(v>0){m.st=roundQty((+m.st||0)+v);if(KAZAN[m.n])logDay(m.n,'add',v);save()}
-   (after||renderMenu)();
-   if(v>0)toast('«'+m.n+'» +'+qtyText(v)+' → можно продать '+qtyText(freeQty(m.n)));
-  }});
 }
 function setStock(i){
  let m=db.menu[i], cur=stockOf(m);
@@ -4131,7 +3842,7 @@ function exportData(){
 function exportCsv(){
  let rows=[['Чек','Дата','Тип','Место','Позиции','Сумма','Скидка','Итого','Оплата','Курьеру','Себестоимость','Прибыль','Статус']];
  db.orders.forEach(o=>rows.push([
-  o.num||'',new Date(o.time).toLocaleString('ru-RU'),o.type==='table'?'Зал/улица':o.type==='quick'?'Быстрая продажа':'Доставка',orderName(o),
+  o.num||'',new Date(o.time).toLocaleString('ru-RU'),o.type==='table'?'Зал/улица':o.type==='quick'?'Без стола':'Доставка',orderName(o),
   o.items.map(x=>x.name+' x'+qtyText(x.qty)).join('; '),o.subtotal||o.total,o.discount||0,o.total,o.pay||'',
   +o.courier||0,orderCost(o),o.total-orderCost(o)-(+o.courier||0),o.void?('АННУЛИРОВАН'+(o.void.reason?': '+o.void.reason:'')):''
  ]));
