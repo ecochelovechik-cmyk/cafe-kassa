@@ -211,7 +211,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-24.3';
+const APP_VERSION='2026-12-26.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -317,6 +317,30 @@ function renameDishes(d){
    2) стол или доставка, по которым уже есть чек новее их открытия, — призрак: убираем;
    3) правки из обновлений (переименования, манты) — заново, ко всему, что пришло с сервера.
    Возвращает true, если что-то поправили. */
+// когда по каждому столу и доставке был последний чек
+function closedTimes(){
+ let c={};
+ liveOrders().forEach(o=>{
+  let k=o.type+'|'+o.id,t=new Date(o.time).getTime()||0;
+  if(!c[k]||t>c[k])c[k]=t;
+ });
+ return c;
+}
+/* Когда заказ последний раз меняли: открыли или правили блюда (act). По одному времени открытия нельзя:
+   гостей пересадили на стол, где раньше был чек, или в открытый со вчера стол внесли сегодняшний заказ —
+   касса принимала живой заказ за старый и закрывала его (26.12.2026, стол 4). */
+function touchedAt(o){return Math.max(new Date(o&&o.started||0).getTime()||0,new Date(o&&o.act||0).getTime()||0)}
+let tblSig={};
+// quiet — пришло из общей базы или при запуске: запомнить, но своим действием не считать
+function tblTouch(quiet){
+ let sig={};
+ ['open','delivery'].forEach(f=>Object.keys(db[f]||{}).forEach(k=>{
+  let o=db[f][k],id=f+'|'+k,s=canon(o&&o.items||[]);
+  if(!quiet&&s!==tblSig[id]&&(s!=='[]'||tblSig[id]!==undefined))o.act=new Date().toISOString();
+  sig[id]=s;
+ }));
+ tblSig=sig;
+}
 function repairData(){
  let fixed=false;
  Object.values(REC_KINDS).forEach(f=>{
@@ -333,14 +357,10 @@ function repairData(){
   if(keep.length!==(db[f]||[]).length)db[f]=keep;
  });
  // закрытый стол не оживает: есть чек этого стола не раньше его открытия — значит, стол уже закрыт
- let closedAt={};
- liveOrders().forEach(o=>{
-  let k=o.type+'|'+o.id,t=new Date(o.time).getTime()||0;
-  if(!closedAt[k]||t>closedAt[k])closedAt[k]=t;
- });
+ let closedAt=closedTimes();
  [['open','table'],['delivery','delivery']].forEach(([f,type])=>{
   Object.keys(db[f]||{}).forEach(k=>{
-   let o=db[f][k],st=new Date(o.started||0).getTime()||0,c=closedAt[type+'|'+k];
+   let o=db[f][k],st=touchedAt(o),c=closedAt[type+'|'+k];
    if(c&&st&&c-st>=60000){delete db[f][k];fixed=true}   // минута запаса: часы двух телефонов чуть расходятся
   });
  });
@@ -400,9 +420,11 @@ function load(){
  return d;
 }
 function save(){
- if(!storageOk)return;
- try{localStorage.setItem(KEY,JSON.stringify(db));if(typeof checkQuota==='function')checkQuota();if(!syncApplying)scheduleSync()}
- catch(e){storageOk=false;alert('⚠️ Не удалось сохранить заказ — память браузера переполнена или недоступна.\n\nСрочно сделайте бэкап: «⚙️ Данные» → «Сохранить копию в файл».')}
+ tblTouch(syncApplying);
+ // общая база получает изменения, даже если память этого устройства отказала
+ if(!syncApplying)scheduleSync();
+ try{localStorage.setItem(KEY,JSON.stringify(db));storageOk=true;if(typeof checkQuota==='function')checkQuota()}
+ catch(e){let was=storageOk;storageOk=false;if(was)alert('⚠️ Не удалось сохранить заказ — память браузера переполнена или недоступна.\n\nСрочно сделайте бэкап: «⚙️ Данные» → «Сохранить копию в файл».')}
 }
 function money(n){return Number(n||0).toFixed(2)+' ¥'}
 // количество может быть дробным: половина порции — обычное дело
@@ -469,7 +491,26 @@ const REC_KINDS={o:'orders',c:'cash',w:'waste',s:'shifts',d:'daylog'};
 const SHARED_SETTINGS=['hall','street','footer'];
 const ADD_PATHS=/^(counter|menu\.\*\.st|(open|delivery)\.\*\.items\.\*\.qty)$/;   // складываемые числа
 function loadSync(){try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'null')||{}}catch(e){return {}}}
-function saveSync(){try{localStorage.setItem(SYNC_KEY,JSON.stringify(sync))}catch(e){}}
+/* Память iPhone — около 2,6 млн знаков на всё. Фото блюд (~1 млн) лежали в ней дважды: в кассе и в «последней
+   сверке». Сверка не помещалась, запись молча срывалась, и после каждого перезапуска касса не помнила, что уже
+   сверено: брала столы с сервера поверх своих (26.12.2026: «заказы пропали»). Теперь в сверке вместо фото —
+   его короткая метка, само фото берётся из меню кассы. */
+const IMG_MARK='#img:';
+let imgHash=new Map(),syncSaveErr=false;
+function imgMark(s){let h=imgHash.get(s);if(!h){if(imgHash.size>200)imgHash.clear();h=IMG_MARK+s.length+':'+hashStr(s);imgHash.set(s,h)}return h}
+function saveSync(){
+ try{
+  let b=sync.base,s=sync;
+  if(b&&Array.isArray(b.menu))s=Object.assign({},sync,{base:Object.assign({},b,{menu:b.menu.map(m=>m&&m.img&&m.img.length>200?Object.assign({},m,{img:imgMark(m.img)}):m)})});
+  localStorage.setItem(SYNC_KEY,JSON.stringify(s));syncSaveErr=false;
+ }catch(e){syncSaveErr=true}
+}
+// метка → фото из меню; фото успели сменить — метка остаётся, и своя новая правка побеждает как обычно
+function hydrateBase(){
+ let b=sync.base;if(!b||!Array.isArray(b.menu))return;
+ let by={};(db.menu||[]).forEach(m=>{if(m&&m.img&&m.img.length>200)by[imgMark(m.img)]=m.img});
+ b.menu.forEach(m=>{if(m&&typeof m.img==='string'&&m.img.indexOf(IMG_MARK)===0&&by[m.img])m.img=by[m.img]});
+}
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)}
 // JSON с ключами по алфавиту: одинаковые данные дают одинаковую строку на обоих телефонах
 function canon(x){
@@ -592,8 +633,17 @@ function merge3(b,l,r,path){
 function joinState(remote){
  let lo=db.open,ld=db.delivery;
  applyState(tidyState(JSON.parse(JSON.stringify(remote))));
- Object.keys(lo||{}).forEach(k=>{if(!db.open[k])db.open[k]=lo[k]});
- Object.keys(ld||{}).forEach(k=>{if(!db.delivery[k])db.delivery[k]=ld[k]});
+ let closed=closedTimes();
+ [['open','table',lo],['delivery','delivery',ld]].forEach(([f,type,mine])=>Object.keys(mine||{}).forEach(k=>{
+  let l=mine[k],r=db[f][k];
+  if(!r){db[f][k]=l;return}                                  // закрытый на другом устройстве уберёт repairData по чеку
+  if(!(l.items||[]).length||(closed[type+'|'+k]||0)-touchedAt(l)>=60000)return;
+  // стол есть и тут, и там: позиции складываем без повторов — по каждой берём большее количество
+  let rm=keyed('open.*.items',r.items);
+  keyed('open.*.items',l.items).forEach((x,key)=>{let y=rm.get(key);if(!y)r.items.push(x);else if(+x.qty>+y.qty)y.qty=x.qty});
+  if(!(+r.discount)&&+l.discount)r.discount=l.discount;
+  if(l.act&&touchedAt(l)>touchedAt(r))r.act=l.act;
+ }));
 }
 function mergeRemoteState(remote,ver){
  if(!remote){sync.sv=ver;return}
@@ -651,16 +701,17 @@ function syncDel(k,rec){
 function saveQuiet(){syncApplying=true;try{save()}finally{syncApplying=false}}
 function scheduleSync(ms){if(!syncOn())return;clearTimeout(syncTimer);syncTimer=setTimeout(syncRun,ms==null?400:ms)}
 async function syncPull(){
- let changed=false,restarted=false;
+ let changed=false,restarted=false,st=null;
  for(let page=0;page<100;page++){
-  let r=await api('/api/sync?rs='+(sync.rs||0)+'&sv='+(sync.sv||0));
+  let r=await api('/api/sync?rs='+(sync.rs||0)+'&sv='+(st?st.sv:(sync.sv||0)));
   if(!r||!r.ok)throw new Error(r&&r.error||'сервер не ответил');
   if(r.rs<(sync.rs||0)&&!restarted){sync.rs=0;restarted=true;continue}   // база на сервере начата заново
-  if(r.state&&r.sv!==sync.sv){mergeRemoteState(r.state,r.sv);changed=true}
+  if(r.state&&r.sv!==sync.sv)st={d:r.state,sv:r.sv};   // столы — после всех чеков: по чекам видно, что уже закрыто
   if(r.recs&&r.recs.length){applyRecs(r.recs);changed=true}
   sync.rs=r.rs;
   if(!r.more)break;
  }
+ if(st){mergeRemoteState(st.d,st.sv);changed=true}
  if(changed){repairData();fixNums();saveQuiet();saveSync()}
  return changed;
 }
@@ -685,9 +736,14 @@ async function syncPush(){
  }
 }
 let syncChanged=false;
-async function syncRun(){
- if(!syncOn())return;
- if(syncBusy){syncAgain=true;return}
+let syncNow=null;
+// сверка уже идёт — ждём её конца, а не продолжаем со старыми столами
+function syncRun(){
+ if(!syncOn())return Promise.resolve();
+ if(syncBusy){syncAgain=true;return syncNow||Promise.resolve()}
+ return syncNow=syncOnce();
+}
+async function syncOnce(){
  syncBusy=true;syncChanged=false;
  try{
   if(await syncPull())syncChanged=true;
@@ -738,8 +794,8 @@ function syncStatusText(){
 function paintSync(){syncSay(syncStatusText())}
 // на экране «Столы»: долго нет связи — предупредить
 function syncWarning(){
- if(!syncOn())return '';
- let ck=clockWarning();
+ if(!syncOn())return zoneWarning();
+ let ck=clockWarning()+zoneWarning()+(syncSaveErr?'<div class="warn" style="background:#fee2e2;color:#991b1b">⚠️ Память этого устройства заполнена: не закрывайте кассу, пока вверху не пройдёт сверка, и напишите управляющему.</div>':'');
  if(!sync.err)return ck;
  if(/устарела/.test(sync.err))return '<div class="warn" style="background:#fee2e2;color:#991b1b">⚠️ Эта касса устарела — общая база её изменения не принимает. Откройте «⚙️ Данные» → «🔄 Обновить приложение».</div>';
  let mins=sync.last?Math.floor((Date.now()-sync.last)/60000):99;
@@ -804,6 +860,13 @@ function clockText(){
   '. Включите автоматическую установку времени в настройках устройства (Windows: Параметры → Время и язык → Дата и время).';
 }
 function clockWarning(){return Math.abs(clockOff)>CLOCK_MAX?'<div class="warn" style="background:#fee2e2;color:#991b1b">🕐 '+clockText()+' Иначе столы и чеки могут путаться.</div>':''}
+/* День кафе — по времени Китая (UTC+8), какой бы пояс ни стоял на устройстве: компьютер с московским временем
+   закрывал смену в 5 утра и второй раз за те же сутки (24–25.12.2026). */
+const CAFE_TZ=8*3600000;
+function zoneWarning(){
+ let off=-new Date().getTimezoneOffset()*60000;
+ return off===CAFE_TZ?'':'<div class="warn" style="background:#fee2e2;color:#991b1b">🕐 На этом устройстве не китайский часовой пояс — время в чеках и отчётах сдвинуто. Поставьте в настройках устройства пояс «Пекин, UTC+8».</div>';
+}
 function clockWatch(){let was=clockOff;clockCheck().then(()=>{if((Math.abs(was)>CLOCK_MAX)!==(Math.abs(clockOff)>CLOCK_MAX))liveRefresh()}).catch(()=>{})}
 
 async function syncConnect(){
@@ -1608,6 +1671,7 @@ function stockApply(items,sign){
 }
 function addItem(type,id,mi){
  let o=getOrder(type,id),m=db.menu[mi];
+ if(!o){alert('Этот заказ уже закрыт на другом устройстве. Откройте стол заново.');return show(type==='table'?'tables':'delivery')}
  if(freeQty(m.n)<1){alert('«'+m.n+'» закончилось.\n\nОстаток можно пополнить в разделе «🍽️ Меню».');return}
  let x=o.items.find(x=>x.name===m.n&&x.price===+m.p&&!x.note);
  x?x.qty++:o.items.push({name:m.n,price:+m.p,cost:+m.k||0,qty:1});
@@ -3574,12 +3638,12 @@ function closeShift(){
    Касса закрыта в полночь — то же при первом открытии после полуночи, время закрытия 23:59:59 прошлого дня,
    чтобы деньги попали в свой день. Столы, открытые уже после полуночи, и доставки не трогаются.
    С общей базой сначала сверяемся: если второй телефон уже закрыл смену, второй раз не закрываем. */
-function autoShiftCutoff(){let d=new Date();d.setHours(0,0,0,0);return d}
+function autoShiftCutoff(){return new Date(Math.floor((Date.now()+CAFE_TZ)/864e5)*864e5-CAFE_TZ)}
 function autoShiftNeeded(){
  let cut=autoShiftCutoff();
  if(db.shiftStart)return new Date(db.shiftStart)<cut;
  // смену ещё ни разу не закрывали: закрываем, если с прошлых дней остались столы
- return Object.values(db.open||{}).some(o=>(o.items||[]).length&&new Date(o.started||0)<cut);
+ return Object.values(db.open||{}).some(o=>(o.items||[]).length&&touchedAt(o)<+cut);
 }
 function autoCloseShift(){
  if(!autoShiftNeeded())return null;
@@ -3594,7 +3658,7 @@ function autoCloseShift(){
  let auto=[];
  Object.keys(db.open||{}).forEach(k=>{
   let o=db.open[k];
-  if(new Date(o.started||0)>=cut)return;
+  if(touchedAt(o)>=+cut)return;   // открыт или правлен уже сегодня — за ним сидят
   if(db.orders.some(x=>x.uid==='night-'+cut.toISOString()+'-'+k)){delete db.open[k];return}   // уже закрыт — не второй чек
   if((o.items||[]).length){
    let sub=total(o),disc=+o.discount||0;
@@ -3646,7 +3710,9 @@ function autoShiftRun(){
   else toast('🌙 Смена за '+d+' закрыта автоматически');
  };
  // общая база: сначала забрать изменения — вдруг второй телефон уже закрыл
- if(syncOn())syncRun().then(go,go);else go();
+ // связи нет — ждём: закроет через минуту после того, как появится. Иначе стол, оплаченный на другом телефоне,
+ // закрывался здесь второй раз (25.12.2026: чеки 2423–2425)
+ if(syncOn())syncRun().then(()=>{if(!sync.err&&autoShiftNeeded())go()});else go();
 }
 function autoShiftStart(){
  autoShiftRun();
@@ -3871,7 +3937,7 @@ function renderSettings(){
  let h='<div class="panel"><h2>Бэкап данных</h2>'+
   '<p class="small">Все заказы, меню и история хранятся <b>только в этом браузере на этом устройстве</b>. Очистка истории браузера, переустановка или сброс планшета сотрут их безвозвратно. Сохраняйте копию хотя бы раз в неделю.</p>'+
   `<div class="bar-wrap"><div class="bar-fill" style="width:${Math.max(2,dbPercent())}%;background:${dbPercent()>85?'#dc2626':dbPercent()>65?'#f59e0b':'#16a34a'}"></div></div>`+
-  `<p class="small muted">Занято памяти: <b>${dbSize()}</b> из ~5 МБ (${dbPercent()}%)${photoCount()?` · фото у ${photoCount()} блюд`:''}<br>Заказов в базе: <b>${db.orders.length}</b>${db.lastBackup?` · с последнего бэкапа: <b>${db.orders.length-db.lastBackup}</b>`:''}<br>Последняя копия: <b>${db.lastBackupAt?new Date(db.lastBackupAt).toLocaleString('ru-RU'):'ни разу не сохранялась'}</b></p>`+
+  `<p class="small muted">Занято памяти: <b>${dbSize()}</b> из ~${QUOTA/1048576} МБ (${dbPercent()}%)${photoCount()?` · фото у ${photoCount()} блюд`:''}<br>Заказов в базе: <b>${db.orders.length}</b>${db.lastBackup?` · с последнего бэкапа: <b>${db.orders.length-db.lastBackup}</b>`:''}<br>Последняя копия: <b>${db.lastBackupAt?new Date(db.lastBackupAt).toLocaleString('ru-RU'):'ни разу не сохранялась'}</b></p>`+
   `<p class="small muted">Версия: <b>${APP_VERSION}</b>${location.protocol==='file:'?' · <span style="color:#92400e">открыт файл с устройства — обновления сюда не приходят</span>':''}</p>`+
   '<div class="actions"><button class="primary" onclick="exportData()">💾 Сохранить копию в файл</button>'+
   '<button class="blue" onclick="document.getElementById(\'imp\').click()">📂 Загрузить из файла</button>'+
@@ -3951,19 +4017,20 @@ function forceUpdate(){
    .then(done).catch(done);
  }else done();
 }
-const QUOTA=5*1024*1024;            // ориентир: столько localStorage даёт большинство браузеров
-                                    // (точный лимит зависит от браузера, увеличить его нельзя)
-function dbBytes(){try{return (localStorage.getItem(KEY)||'').length}catch(e){return 0}}
+// предел памяти: у iPhone, iPad и Safari — около 2,6 млн знаков, у Chrome — около 5 млн; увеличить его нельзя
+const QUOTA=(/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Safari/.test(navigator.userAgent)&&!/Chrome|Chromium|Android/.test(navigator.userAgent))?2.5:5)*1024*1024;
+// считаем всё, что касса держит в памяти, а не только чеки
+function dbBytes(){let n=0;try{for(let i=0;i<localStorage.length;i++){let k=localStorage.key(i);n+=k.length+(localStorage.getItem(k)||'').length}}catch(e){}return n}
 function dbPercent(){return Math.min(100,Math.round(dbBytes()/QUOTA*100))}
 let quotaWarned=false;
 function checkQuota(){
  if(quotaWarned)return;
- if(dbPercent()<75)return;
+ if(dbPercent()<90)return;
  quotaWarned=true;
  alert('⚠️ Память заполнена примерно на '+dbPercent()+'%.\n\nСохраните полный отчёт («⚙️ Данные»), а затем уберите старые заказы кнопкой «Освободить место» — история останется в скачанном файле.');
 }
 function dbSize(){
- let n=0;try{n=(localStorage.getItem(KEY)||'').length}catch(e){}
+ let n=dbBytes();
  return n>1048576?(n/1048576).toFixed(1)+' МБ':Math.round(n/1024)+' КБ';
 }
 function photoCount(){return db.menu.filter(m=>dishPhoto(m)).length}
@@ -4307,6 +4374,7 @@ function wipe(){
 })();
 setInterval(()=>document.getElementById('clock').textContent=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),1000);
 document.getElementById('clock').textContent=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+hydrateBase();tblTouch(true);   // до первого save(): фото последней сверки и отметки столов
 applyFixed();
 show('tables');
 startPolling();
