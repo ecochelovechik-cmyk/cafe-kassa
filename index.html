@@ -219,7 +219,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-26.5';
+const APP_VERSION='2026-12-26.6';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -3671,7 +3671,7 @@ function pickPhoto(i){
     try{localStorage.setItem(KEY,JSON.stringify(db))}
     catch(e){
      db.menu[i].img=before;
-     alert('Не хватило места в памяти браузера. Уберите фото у части блюд или сделайте бэкап и очистите историю.');
+     alert('Не хватило места в памяти браузера. Уберите свои фото у части блюд и скажите Рашиду, что память кассы заканчивается.');
      return;
     }
     renderMenu();
@@ -3800,9 +3800,6 @@ function renderSettings(){
    :'<div class="actions"><button class="primary" onclick="syncConnect()">🔄 Подключить общую базу</button></div>')+
   `<p class="small muted" id="syncSt">${esc(syncStatusText())}</p>`+
   oldCopies().map(k=>`<p class="small">Прежние данные этого устройства (${esc(k.slice(OLD_COPY.length))}): <button onclick="oldCopySave('${esc(k)}')">💾 Скачать</button></p>`).join('')+'</div>'+
-  '<div class="panel"><h2 class="muted">Опасная зона</h2>'+
-  '<button onclick="archiveOld()">🧹 Освободить место</button>'+
-  '<button class="danger" onclick="wipe()">Стереть всю историю заказов</button></div>'+
   '<div class="panel"><h2>Обновление</h2>'+
   '<p class="small">Если на одном устройстве касса новее, чем на другом — нажмите здесь. Данные при обновлении не теряются.</p>'+
   '<button class="blue" onclick="forceUpdate()">🔄 Обновить приложение</button></div>'+installPanel();
@@ -3847,7 +3844,7 @@ function checkQuota(){
  if(quotaWarned)return;
  if(dbPercent()<90)return;
  quotaWarned=true;
- alert('⚠️ Память заполнена примерно на '+dbPercent()+'%.\n\nСохраните полный отчёт («⚙️ Данные»), а затем уберите старые заказы кнопкой «Освободить место» — история останется в скачанном файле.');
+ alert('⚠️ Память заполнена примерно на '+dbPercent()+'%.\n\nСохраните полный отчёт («⚙️ Данные»), и скажите Рашиду, что память кассы заканчивается. Продажи пока записываются.');
 }
 function dbSize(){
  let n=dbBytes();
@@ -4118,68 +4115,8 @@ function importData(input){
  r.onerror=()=>{alert('Не удалось прочитать файл.');input.value=''};
  r.readAsText(f);
 }
-// освобождение места: старые чеки уходят из памяти, но остаются в скачанном отчёте
-function archiveOld(){
- let v=prompt('Убрать из памяти заказы старше скольких месяцев?\n\nОни останутся в полном отчёте, который вы скачаете следующим шагом.','6');
- if(v===null)return;
- let months=+v;
- if(!(months>0))return alert('Укажите число месяцев больше нуля.');
- let edge=new Date();edge.setMonth(edge.getMonth()-months);
- let oldOrders=db.orders.filter(o=>new Date(o.time)<edge);
- let oldCash=(db.cash||[]).filter(o=>new Date(o.time)<edge);
- let oldWaste=(db.waste||[]).filter(o=>new Date(o.time)<edge);
- let n=oldOrders.length+oldCash.length+oldWaste.length;
- if(!n)return alert('Записей старше '+months+' мес. нет — освобождать нечего.');
- if(!confirm('Будет убрано из памяти:\n· чеков: '+oldOrders.length+'\n· операций кассы: '+oldCash.length+'\n· списаний: '+oldWaste.length+'\n\nСейчас скачается полный отчёт со ВСЕМИ данными. Сохраните его — после этого старые записи из кассы удалятся.'))return;
- fullReport();
- if(!confirm('Отчёт скачан?\n\nНажмите ОК только если файл действительно сохранился — иначе старые записи пропадут безвозвратно.'))return;
- db.orders=db.orders.filter(o=>new Date(o.time)>=edge);
- db.cash=(db.cash||[]).filter(o=>new Date(o.time)>=edge);
- db.waste=(db.waste||[]).filter(o=>new Date(o.time)>=edge);
- quotaWarned=false;
- save();
- alert('Убрано записей: '+n+'. Занято памяти: '+dbSize()+' ('+dbPercent()+'%).');
- renderSettings();
-}
-// Стирание истории необратимо и восстановить её неоткуда: данные лежат только
-// на этом устройстве. Поэтому три заслона: показать, что именно пропадёт;
-// не пускать, пока отчёт не выгружен; заставить написать слово руками.
-function wipe(){
- let n=db.orders.length;
- if(!n)return alert('История и так пуста.');
- let live=liveOrders(), sum=live.reduce((a,o)=>a+o.total,0);
- let times=db.orders.map(o=>new Date(o.time).getTime()).filter(t=>t);
- let from=times.length?new Date(Math.min.apply(null,times)):null;
- let to=times.length?new Date(Math.max.apply(null,times)):null;
- let d=x=>x?x.toLocaleDateString('ru-RU'):'—';
-
- if(!confirm('Будет стёрто НАВСЕГДА:\n\n· чеков: '+n+'\n· выручки в них: '+money(sum)+
-   '\n· период: '+d(from)+' — '+d(to)+
-   '\n\nМеню, остатки и настройки останутся.'+(sync.on?'\n\n⚠️ Общая база подключена: история сотрётся на ВСЕХ телефонах.':'')+'\n\nПродолжить?'))return;
-
- // Отчёт должен быть выгружен ПОСЛЕ последнего чека, иначе стирать нечего смысла
- let saved=db.lastBackupAt?new Date(db.lastBackupAt).getTime():0;
- let newest=times.length?Math.max.apply(null,times):0;
- if(!saved||saved<newest){
-  if(confirm('Полный отчёт не сохранён'+(saved?' с '+new Date(saved).toLocaleString('ru-RU'):' ни разу')+
-    '.\n\nСначала скачайте его — после стирания восстановить будет неоткуда.'+
-    '\n\nСкачать полный отчёт сейчас?')){
-   fullReport();
-   alert('Отчёт скачан. Проверьте, что файл открылся и в нём есть ваши данные,'+
-     '\n\nи только потом нажмите «Стереть всю историю заказов» ещё раз.');
-  }
-  return;   // в этот заход не стираем в любом случае
- }
-
- let word=prompt('Последний шаг.\n\nНапишите большими буквами слово СТЕРЕТЬ,\nчтобы подтвердить удаление '+n+' чеков.','');
- if(word===null)return;
- if(word.trim().toUpperCase()!=='СТЕРЕТЬ')return alert('Слово не совпало. Ничего не стёрто.');
-
- db.orders.forEach(o=>syncDel('o',o));   // общая база: стирается и на других телефонах
- db.orders=[];db.counter=1;db.lastBackup=0;save();
- alert('История очищена. Меню, остатки и настройки на месте.');
- show('reports');
-}
+// «Освободить место» и «Стереть всю историю» убраны 26.12.2026 (Рашид: «чуть не стёр всю историю при обновлении»):
+// из кассы историю стереть нельзя, чистка — только через Claude по слову Рашида
 
 // файл, скачанный на устройство, живёт своей жизнью: новые версии в него не попадают
 (function(){
