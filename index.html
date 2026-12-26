@@ -152,6 +152,9 @@ textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:9px;marg
 .ccard{background:#fff;border-radius:18px 18px 0 0;padding:16px;width:100%;max-width:640px;max-height:88vh;overflow:auto}
 .crow{padding:10px 0;border-bottom:1px solid #eee}
 .crow .actions{margin-top:6px}
+#pad{z-index:950}   /* цифры — поверх окна «Что сварили» */
+.cookbtn{width:100%;padding:12px;font-size:17px;margin-bottom:6px;background:#fef3c7;color:#78350f}
+.cookbtn .small{display:block;margin-top:3px;color:#92400e;font-weight:normal}
 .okmsg{background:#dcfce7;color:#166534;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
 .b-void{background:#fee2e2;color:#991b1b}
 .sect{margin:22px 0 10px;font-size:18px;font-weight:bold;color:#374151;display:flex;align-items:baseline;gap:10px;border-bottom:2px solid #d1d5db;padding-bottom:7px}
@@ -211,7 +214,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-26.1';
+const APP_VERSION='2026-12-26.2';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -1483,7 +1486,7 @@ function renderTables(){
  hideBar();
  purgeEmptyBills();
  let hall=+db.settings.hall||0,street=+db.settings.street||0,h='<div id="guest"></div>'+syncWarning()+backupWarning()+secondKazanHints()+
-  '<button class="primary scanbtn" onclick="scanOpen()">📷 Заказ гостя по QR</button>';
+  '<button class="primary scanbtn" onclick="scanOpen()">📷 Заказ гостя по QR</button>'+cookBtn();
  if(hall){
   let busy=0;for(let i=1;i<=hall;i++)if(tableBusy(i))busy++;
   h+=`<div class="sect first">🏠 Зал <span class="small">${busy?busy+' из '+hall+' занято':hall+' столов, все свободны'}</span></div><div class="tables">`;
@@ -1957,34 +1960,67 @@ function maybeAskCook(){
  if(document.getElementById('cookbox'))return;
  cookDialog();
 }
+/* Кнопка «Что сварили сегодня» (Рашид 26.12.2026: «чтобы всегда можно было открыть и добавить блюда, которые
+   приготовили») — на «Столах» и в «Меню», весь день. Кроме казанных блюд — любое другое блюдо меню. */
+function cookedList(){return db.menu.filter(m=>cookedToday(m.n)>0)}
+function cookSummary(){let a=cookedList();return a.length?a.map(m=>esc(m.n)+' '+qtyText(cookedToday(m.n))).join(' · '):'пока ничего не отметили'}
+function cookBtn(){return `<button class="cookbtn" onclick="cookDialog()">🍲 Что сварили сегодня<span class="small cooksum">${cookSummary()}</span></button>`}
+function cookBtnRefresh(){
+ document.querySelectorAll('.cooksum').forEach(e=>{e.innerHTML=cookSummary()});
+ if(curView)viewSig=viewSigOf(curView.sec);
+}
+let cookMore=false;
+function cookOther(){cookMore=!cookMore;cookDialog()}
+// ошиблись — убрать последнюю сегодняшнюю отметку, порции снимаются с остатка
+function cookUndo(i){
+ let m=db.menu[i],r=dayLog(m.n,dayKey()).filter(r=>r.ev==='cook'||r.ev==='add').pop();
+ if(!r||!confirm('Убрать последнюю отметку: «'+m.n+'» — '+qtyText(r.qty)+'?\n\nОстаток уменьшится на столько же.'))return;
+ syncDel('d',r);db.daylog.splice(db.daylog.indexOf(r),1);
+ if(stockOf(m)!==null)m.st=roundQty((+m.st||0)-r.qty);
+ save();cookDialog();
+}
 function cookDialog(){
- let old=document.getElementById('cookbox');if(old)old.remove();
+ let old=document.getElementById('cookbox'),top=old?old.firstChild.scrollTop:0;if(old)old.remove();else cookMore=false;
  let box=document.createElement('div');box.id='cookbox';box.className='cookbox';
  box.onclick=e=>{if(e.target===box)cookDone()};
  let h='<div class="ccard"><h2>🍲 Что сварили сегодня?</h2><p class="small">Касса посчитает остаток и в 15:30 подскажет, нужен ли второй казан. Казанов в кафе 3.</p>'+
   (kazanDishes().some(m=>dayLog(m.n).length)?'':'<p class="small muted">Пока подсказки примерные — по истории продаж. Когда касса неделю-две поучитывает «сварили / осталось / закончилось», станут точнее.</p>');
+ let undo=(i,done)=>`<br><span class="small" style="color:#166534">✓ сварили ${qtyText(done)}</span> <button style="padding:5px 9px;font-size:13px" onclick="cookUndo(${i})">↩ убрать</button>`;
  kazanDishes().forEach(m=>{
   let i=db.menu.indexOf(m),kz=KAZAN[m.n],done=cookedToday(m.n);
   h+=`<div class="crow"><div><b>${esc(m.n)}</b> <span class="small">казан ${kz.size} порц., варится ${String(kz.cook).replace('.',',')} ч</span><br><span class="small">${forecastText(m.n)}</span>`+
-     (done?`<br><span class="small" style="color:#166534">✓ сварили ${qtyText(done)}</span>`:'')+`</div><div class="actions">`+
+     (done?undo(i,done):'')+`</div><div class="actions">`+
      `<button onclick="cookSet(${i},${kz.size})">1 казан</button><button onclick="cookSet(${i},${kz.size/2})">½</button>`+
      `<button onclick="cookPad(${i})">своё</button></div></div>`;
  });
+ // остальные блюда: отмеченные сегодня видны сразу, прочие — по кнопке; напитки не варят, их пополняют в «Меню»
+ cookedList().filter(m=>!KAZAN[m.n]).forEach(m=>{
+  let i=db.menu.indexOf(m);
+  h+=`<div class="crow"><div><b>${esc(m.n)}</b>${undo(i,cookedToday(m.n))}</div><div class="actions"><button onclick="cookPad(${i})">➕ ещё</button></div></div>`;
+ });
+ let rest=menuInOrder().filter(x=>!KAZAN[x.m.n]&&x.m.c!=='Напитки'&&!cookedToday(x.m.n));
+ if(rest.length)h+=`<div class="crow"><button style="width:100%" onclick="cookOther()">➕ Другое блюдо ${cookMore?'▲':'▼'}</button>`+
+  (cookMore?'<div class="actions">'+rest.map(x=>`<button onclick="cookPad(${x.i})">${esc(x.m.n)}</button>`).join('')+'</div>':'')+'</div>';
  h+='<div class="actions" style="margin-top:10px"><button class="primary" onclick="cookDone()">Готово</button></div></div>';
- box.innerHTML=h;document.body.appendChild(box);
+ box.innerHTML=h;document.body.appendChild(box);box.firstChild.scrollTop=top;
+ cookBtnRefresh();
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('cookbox')&&!padState)cookDone()});
-function cookDone(){localStorage.setItem('pilaf_cook_asked',dayKey());let b=document.getElementById('cookbox');if(b)b.remove()}
+function cookDone(){localStorage.setItem('pilaf_cook_asked',dayKey());let b=document.getElementById('cookbox');if(b)b.remove();cookBtnRefresh()}
 function cookSet(i,q){
  let m=db.menu[i];if(!m)return;q=roundQty(q);
- let today=dayKey(),first=!dayLog(m.n,today,'cook').length;
+ let today=dayKey(),first=!dayLog(m.n,today,'cook').length,fresh=first;
+ // остаток обнуляем только у казанных блюд утром: вчерашнее не переносим. Остальное (манты, выпечка) — прибавляем.
+ if(!KAZAN[m.n])fresh=stockOf(m)===null;
+ else if(first&&(+m.st||0)>0&&soldToday(m.n)>0)   // отмечают посреди дня: остаток уже сегодняшний, молча стирать нельзя
+  fresh=!confirm('«'+m.n+'» сегодня уже продавали, можно продать ещё '+qtyText(freeQty(m.n))+'.\n\n«ОК» — прибавить '+qtyText(q)+', станет '+qtyText(freeQty(m.n)+q)+'.\n«Отмена» — старое закончилось, в продаже только '+qtyText(q)+'.');
  // вчерашний остаток, если вечером его не отметили: в учёт как «осталось», в остаток не переносим — варят заново
- if(first&&stockOf(m)!==null&&(+m.st||0)>0){
+ if(fresh&&stockOf(m)!==null&&(+m.st||0)>0){
   let prev=dayLog(m.n).filter(r=>r.ev==='cook'||r.ev==='add').map(r=>r.day).filter(d=>d<today).sort().pop();
   if(prev&&!dayLog(m.n,prev,'left').length){db.daylog.push({uid:'d'+Date.now().toString(36)+'p',day:prev,dish:m.n,ev:'left',qty:roundQty(+m.st),thrown:1,time:new Date().toISOString(),auto:1})}
  }
- m.st=roundQty((first?0:(+m.st||0))+q);
- if(first)m.st=roundQty(m.st+reservedQty(m.n));         // уже набранное в открытых заказах — из нового казана
+ m.st=roundQty((fresh?0:(+m.st||0))+q);
+ if(fresh)m.st=roundQty(m.st+reservedQty(m.n));         // уже набранное в открытых заказах — из нового казана
  logDay(m.n,first?'cook':'add',q);
  save();
  if(document.getElementById('cookbox'))cookDialog();
@@ -1993,7 +2029,7 @@ function cookSet(i,q){
 function cookPad(i){
  let m=db.menu[i];
  numPad({title:'Сколько сварили',name:m.n,value:0,unit:'шт',quick:[5,10,15,20,30],decimals:1,maxWhole:3,round:roundQty,
-  hint:'Порций в казане: '+KAZAN[m.n].size,onOk:function(v){if(v>0)cookSet(i,v)}});
+  hint:KAZAN[m.n]?'Порций в казане: '+KAZAN[m.n].size:stockOf(m)===null?'Остаток этого блюда ещё не считали — касса начнёт считать с этого числа.':'Сейчас можно продать: '+qtyText(freeQty(m.n))+'. Касса прибавит.',onOk:function(v){if(v>0)cookSet(i,v)}});
 }
 
 /* --- закончилось: отметка времени (один раз за день) --- */
@@ -2225,7 +2261,7 @@ function secondKazanHints(){
 
 /* --- отчёт «Заготовки по дням» --- */
 function cookReport(){
- let dishes=kazanDishes().filter(m=>dayLog(m.n).length);
+ let dishes=db.menu.filter(m=>dayLog(m.n).some(r=>KAZAN[m.n]||r.ev==='cook'||r.ev==='add'));
  if(!dishes.length)return '<div class="panel"><h3>🍲 Заготовки по дням</h3><p class="small">Учёт начнётся с первого утра: касса спросит «Что сварили сегодня?». Вечером при закрытии смены — что осталось.</p></div>';
  let h='<div class="panel"><h3>🍲 Заготовки по дням</h3><p class="small">Сварили · продали (в т. ч. площадки) · осталось · закончилось в</p>';
  for(let n=0;n<14;n++){
@@ -3785,7 +3821,7 @@ function renderMenu(){
   h+='</div>';
  }
  if(miss.can)h+=`<div class="warn">⚠️ В уже пробитых чеках у <b>${miss.can}</b> позиций себестоимость не проставлена — они были проданы до того, как вы её заполнили. Из-за этого прибыль за те дни завышена.<br><button class="primary" style="margin-top:8px" onclick="recalcCosts()">Проставить себестоимость в прошлых заказах</button></div>`;
- h+='<div class="panel"><h2>Управление меню</h2>'+
+ h+=cookBtn()+'<div class="panel"><h2>Управление меню</h2>'+
   '<label>Название блюда</label><input id="mn" placeholder="Например: Плов">'+
   '<label>Цена продажи ¥</label>'+padField('mp','money','Цена продажи','40')+
   '<label>Себестоимость ¥ <span class="small">во сколько блюдо обходится кафе</span></label>'+padField('mk','money','Себестоимость','0')+
