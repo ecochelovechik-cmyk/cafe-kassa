@@ -214,7 +214,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-26.2';
+const APP_VERSION='2026-12-26.3';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -492,7 +492,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
    Только у этого телефона: ключ и адрес сервера, оповещения, печать, текущая быстрая продажа, отметки QR. */
 const REC_KINDS={o:'orders',c:'cash',w:'waste',s:'shifts',d:'daylog'};
 const SHARED_SETTINGS=['hall','street','footer'];
-const ADD_PATHS=/^(counter|menu\.\*\.st|(open|delivery)\.\*\.items\.\*\.qty)$/;   // складываемые числа
+const ADD_PATHS=/^(menu\.\*\.st|(open|delivery)\.\*\.items\.\*\.qty)$/;   // складываемые числа
 function loadSync(){try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'null')||{}}catch(e){return {}}}
 /* Память iPhone — около 2,6 млн знаков на всё. Фото блюд (~1 млн) лежали в ней дважды: в кассе и в «последней
    сверке». Сверка не помещалась, запись молча срывалась, и после каждого перезапуска касса не помнила, что уже
@@ -503,16 +503,16 @@ let imgHash=new Map(),syncSaveErr=false;
 function imgMark(s){let h=imgHash.get(s);if(!h){if(imgHash.size>200)imgHash.clear();h=IMG_MARK+s.length+':'+hashStr(s);imgHash.set(s,h)}return h}
 function saveSync(){
  try{
-  let b=sync.base,s=sync;
-  if(b&&Array.isArray(b.menu))s=Object.assign({},sync,{base:Object.assign({},b,{menu:b.menu.map(m=>m&&m.img&&m.img.length>200?Object.assign({},m,{img:imgMark(m.img)}):m)})});
+  let lite=b=>b&&Array.isArray(b.menu)?Object.assign({},b,{menu:b.menu.map(m=>m&&m.img&&m.img.length>200?Object.assign({},m,{img:imgMark(m.img)}):m)}):b;
+  let s=Object.assign({},sync,{base:lite(sync.base),sent:(sync.sent||[]).map(x=>({id:x.id,st:lite(x.st)}))});
   localStorage.setItem(SYNC_KEY,JSON.stringify(s));syncSaveErr=false;
  }catch(e){syncSaveErr=true}
 }
 // метка → фото из меню; фото успели сменить — метка остаётся, и своя новая правка побеждает как обычно
 function hydrateBase(){
- let b=sync.base;if(!b||!Array.isArray(b.menu))return;
+ let all=[sync.base,...(sync.sent||[]).map(x=>x.st)].filter(b=>b&&Array.isArray(b.menu));if(!all.length)return;
  let by={};(db.menu||[]).forEach(m=>{if(m&&m.img&&m.img.length>200)by[imgMark(m.img)]=m.img});
- b.menu.forEach(m=>{if(m&&typeof m.img==='string'&&m.img.indexOf(IMG_MARK)===0&&by[m.img])m.img=by[m.img]});
+ all.forEach(b=>b.menu.forEach(m=>{if(m&&typeof m.img==='string'&&m.img.indexOf(IMG_MARK)===0&&by[m.img])m.img=by[m.img]}));
 }
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)}
 // JSON с ключами по алфавиту: одинаковые данные дают одинаковую строку на обоих телефонах
@@ -580,7 +580,15 @@ function fillScalars(m,src){
 }
 /* Трёхстороннее слияние: b — как было при последней сверке, l — этот телефон, r — сервер. */
 function merge3(b,l,r,path){
- // складываемые числа (порции, остаток, номер чека): у убранной стороны — ноль, у новой позиции база — ноль
+ /* Номер следующего чека — не складываем, берём больший. Чек второго телефона уже поднял счётчик (fixNums),
+    и сложение прибавляло его ещё раз: в номерах появлялись дыры (26.12.2026: нет №2440 и №2443).
+    Одинаковые номера, пробитые без связи, разводит fixNums. Счётчик стал меньше — историю стёрли, это правда. */
+ if(path==='counter'&&typeof l==='number'&&typeof r==='number'){
+  if(typeof b==='number'&&l<b)return l;
+  if(typeof b==='number'&&r<b)return r;
+  return Math.max(l,r);
+ }
+ // складываемые числа (порции, остаток): у убранной стороны — ноль, у новой позиции база — ноль
  if(ADD_PATHS.test(path)&&(typeof b==='number'||b===undefined)&&(typeof l==='number'||l===undefined)&&(typeof r==='number'||r===undefined)&&!(l===undefined&&r===undefined)){
   if(l===undefined&&b===undefined)return r;
   if(r===undefined&&b===undefined)return l;
@@ -648,8 +656,21 @@ function joinState(remote){
   if(l.act&&touchedAt(l)>touchedAt(r))r.act=l.act;
  }));
 }
+/* Сервер принял столы, а ответ до телефона не дошёл (обрыв связи, кассу свернули) — касса считала их
+   неотправленными и прибавляла те же блюда ещё раз: «Шурпа ×2» вместо одной, и с остатка уходило вдвое
+   (26.12.2026). Теперь у каждой отправки свой номер, он хранится вместе со столами. Увидели на сервере
+   свой номер — значит, дошло: считаем сверенным то, что тогда отправили, и прибавляем только новое. */
+function ackSent(remote){
+ let pids=Array.isArray(remote.pids)?remote.pids:[],sent=sync.sent||[],i=sent.length-1;
+ while(i>=0&&pids.indexOf(sent[i].id)<0)i--;
+ if(i>=0){sync.base=sent[i].st;sync.sent=sent.slice(i+1)}
+ sync.pids=pids;
+ let r=Object.assign({},remote);delete r.pids;   // номера отправок — служебные, в данные кассы не попадают
+ return r;
+}
 function mergeRemoteState(remote,ver){
  if(!remote){sync.sv=ver;return}
+ remote=ackSent(remote);
  if(!sync.base)joinState(remote);
  else applyState(tidyState(merge3(sync.base,stateOf(db),remote,'')));
  sync.base=JSON.parse(JSON.stringify(remote));sync.sv=ver;
@@ -732,10 +753,12 @@ async function syncPush(){
  for(let tries=0;tries<5;tries++){
   let local=stateOf(db);
   if(sync.base&&same(local,sync.base))return;
-  let r=await api('/api/sync',{method:'POST',body:JSON.stringify({recs:[],sv:sync.sv||0,state:local})});
+  let id=Date.now().toString(36)+Math.random().toString(36).slice(2,6),pids=[...(sync.pids||[]),id].slice(-120);
+  sync.sent=[...(sync.sent||[]),{id,st:local}].slice(-3);saveSync();   // запомнить ДО отправки: ответ может не вернуться
+  let r=await api('/api/sync',{method:'POST',body:JSON.stringify({recs:[],sv:sync.sv||0,state:Object.assign({pids},local)})});
   if(!r||!r.ok)throw new Error(r&&r.error||'сервер не принял');
   if(r.conflict){mergeRemoteState(r.state,r.sv);saveQuiet();saveSync();syncChanged=true;continue}
-  sync.base=local;sync.sv=r.sv;saveSync();return;
+  sync.base=local;sync.sv=r.sv;sync.pids=pids;sync.sent=[];saveSync();return;
  }
 }
 let syncChanged=false;
