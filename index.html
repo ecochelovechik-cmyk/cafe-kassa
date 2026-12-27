@@ -219,7 +219,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-27.2';
+const APP_VERSION='2026-12-27.3';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -3759,7 +3759,7 @@ function editMenu(i){
 }
 
 /* ---------- КОПИИ: раз в неделю вся касса, раз в 3 месяца, полгода и год — все чеки периода одним файлом ----------
-   Рашид 27.12.2026: файлы лежат в WeChat и на его ноутбуке; пропадёт сервер или телефон — чеки восстановим из них. */
+   Рашид 27.12.2026: файлы лежат в Telegram и на его ноутбуке; пропадёт сервер или телефон — чеки восстановим из них. */
 const COPY_DAYS=7,MONTHS=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const cafeMonth=(y,m)=>Date.UTC(y,m,1)-CAFE_TZ;   // полночь первого числа по Китаю
 // периоды, в которых касса работала: закрытые и тот, что идёт сейчас; сначала короткие
@@ -3790,7 +3790,7 @@ function periodHtml(p){
  try{db=d;return reportHtml('Центр плова — '+p.name,'Выручка за период','<script type="application/json" id="kassa-period">'+JSON.stringify(c).replace(/<\//g,'<\\/')+'<\/script>')}
  finally{db=keep}
 }
-// телефон: меню «Поделиться» (WeChat, «Файлы»); компьютер: обычное скачивание
+// телефон: меню «Поделиться» (Telegram, «Файлы»); компьютер: обычное скачивание
 async function giveFile(name,text,mime){
  let f=null;try{f=new File([text],name,{type:mime})}catch(e){}
  if(f&&/iPhone|iPad|Android/i.test(navigator.userAgent)&&navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){
@@ -3816,10 +3816,10 @@ function copyReminder(){
  if(!remindHere()||!db.orders.length||(db.copyLater||0)>Date.now())return '';
  let later='<button onclick="copyLater()">Позже</button></div></div>';
  let p=copyPeriods().find(x=>x.done&&!(db.copied||{})[x.key]);
- if(p)return `<div class="warn" id="copyRem">📦 Готов файл за <b>${esc(p.name)}</b>: все чеки в одном месте. Отправьте его в WeChat и храните.<div class="actions"><button class="primary" onclick="savePeriod('${p.key}')">📦 Сохранить файл</button>`+later;
+ if(p)return `<div class="warn" id="copyRem">📦 Готов файл за <b>${esc(p.name)}</b>: все чеки в одном месте. Нажмите кнопку, выберите Telegram и чат.<div class="actions"><button class="primary" onclick="savePeriod('${p.key}')">✈️ Отправить файл</button>`+later;
  let t=new Date(db.lastBackupAt||0).getTime()||0;
  if(Date.now()-t<COPY_DAYS*864e5)return '';
- return `<div class="warn" id="copyRem">💾 ${t?'Прошла неделя с последней копии.':'Копия кассы ещё не сохранялась.'} Сохраните файл в WeChat.<div class="actions"><button class="primary" onclick="fullReport()">💾 Сохранить копию</button>`+later;
+ return `<div class="warn" id="copyRem">💾 ${t?'Прошла неделя с последней копии.':'Копия кассы ещё не сохранялась.'} Нажмите кнопку, выберите Telegram и чат.<div class="actions"><button class="primary" onclick="fullReport()">✈️ Отправить копию</button>`+later;
 }
 function copyPanel(){
  let ps=copyPeriods();
@@ -3992,7 +3992,7 @@ function download(name,content,mime){
  a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(u),1000);
 }
-// копию могут переслать в WeChat — ключ кассы в файл не кладём
+// копию пересылают в Telegram — ключ кассы в файл не кладём
 function copyText(){let c=Object.assign({},db,{settings:Object.assign({},db.settings)});delete c.settings.apiKey;return JSON.stringify(c)}
 async function exportData(){
  if(await giveFile('Центр плова - бэкап '+stamp()+'.json',copyText(),'application/json'))copyDone();
