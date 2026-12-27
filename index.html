@@ -187,6 +187,14 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
  #receipt .big{font-size:16px;font-weight:bold}
  @page{margin:3mm}
 }
+/* листы для чекового принтера: ширина печати 48 мм на ленте 58, 72 мм — на ленте 80 */
+.rcp{font-family:Arial,sans-serif;font-size:12px;line-height:1.3;color:#000;box-sizing:border-box;overflow-wrap:anywhere}
+.rcp.w58{width:58mm;padding:1mm 5mm}.rcp.w80{width:80mm;padding:1mm 4mm;font-size:14px}
+.rcp hr{border:0;border-top:1px dashed #000;margin:5px 0}
+.rcp .c{text-align:center}.rcp .r{display:flex;justify-content:space-between;gap:6px}
+.rcp .big{font-size:16px;font-weight:bold}.rcp .kp{font-size:24px;font-weight:bold}
+.rcp .k{font-size:20px;font-weight:bold;margin:5px 0 1px}.rcp .kn{font-size:16px;margin-left:10px}
+@media print{#receipt.rcp{font-family:Arial,sans-serif;font-size:12px}#receipt.rcp.w58{width:58mm}#receipt.rcp.w80{width:80mm;font-size:14px}}
 .lowt{grid-column:1/-1;margin-top:8px;padding-top:8px;border-top:1px solid #d1d5db;color:#6b7280;font-size:14px;font-weight:700}
 </style>
 </head>
@@ -220,7 +228,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-27.6';
+const APP_VERSION='2026-12-27.7';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -500,7 +508,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
    оба продали плов — остаток уменьшился на два). Без связи телефон работает сам и досылает потом.
    Только у этого телефона: ключ и адрес сервера, оповещения, печать, отметки QR. */
 const REC_KINDS={o:'orders',c:'cash',w:'waste',s:'shifts',d:'daylog'};
-const SHARED_SETTINGS=['hall','street','footer'];
+const SHARED_SETTINGS=['hall','street','footer','printPc'];
 const ADD_PATHS=/^(menu\.\*\.st|(open|delivery)\.\*\.items\.\*\.qty)$/;   // складываемые числа
 function loadSync(){try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'null')||{}}catch(e){return {}}}
 /* Память iPhone — около 2,6 млн знаков на всё. Фото блюд (~1 млн) лежали в ней дважды: в кассе и в «последней
@@ -813,7 +821,7 @@ async function syncOnce(){
 function syncStart(){
  clearInterval(syncPollTimer);syncPollTimer=null;
  if(!syncOn())return;
- syncPollTimer=setInterval(()=>{if(document.visibilityState==='visible')syncRun()},3000);
+ syncPollTimer=setInterval(()=>{if(document.visibilityState==='visible'||(typeof prn!=='undefined'&&prn.on))syncRun()},3000);
  syncRun();
  clearInterval(syncStart.clock);syncStart.clock=setInterval(clockWatch,600000);setTimeout(clockWatch,1500);
 }
@@ -2585,6 +2593,7 @@ function doMove(from,to){
    e?e.qty+=x.qty:db.open[to].items.push(x);
   });
   db.open[to].discount=(+db.open[to].discount||0)+(+db.open[from].discount||0);
+  db.open[to].merged=[db.open[to].merged,db.open[from].merged,db.open[from].started].filter(Boolean).join('|');   // для печати: это уже ушло на кухню
  }else db.open[to]=db.open[from];
  delete db.open[from];save();show('tables');
 }
@@ -2621,7 +2630,7 @@ function closeOrder(type,id,pay){
  save();
  // принтера в кафе пока нет: печать по умолчанию выключена, включается в «⚙️ Данные».
  // Ненапечатанный чек не теряется — его можно распечатать из истории заказов.
- if(db.settings.printReceipt)printReceipt(rec,false);
+ if(db.settings.printReceipt&&!prn.on&&!/:r$/.test(db.settings.printPc||''))printReceipt(rec,false);   // чек печатает компьютер — второй не нужен
  show(type==='table'?'tables':'delivery');
 }
 
@@ -2629,10 +2638,21 @@ function closeOrder(type,id,pay){
 function printBill(type,id){
  let o=getOrder(type,id);
  if(!o||!o.items.length)return show(type==='table'?'tables':'delivery');
+ // печатает компьютер кафе: телефон только просит, счёт выйдет на принтере через 2–5 секунд
+ if(!prn.on&&db.settings.printPc){o.bill=Date.now();save();toast('🖨 Счёт отправлен на принтер');return}
+ printReceipt(billOf(type,id,o),true);
+}
+function billOf(type,id,o){
  let sub=total(o),disc=+o.discount||0;
- printReceipt({num:'—',type,id,label:type==='table'?tableName(id):'Доставка',items:o.items,subtotal:sub,discount:disc,total:Math.max(0,sub-disc),pay:'',time:new Date().toISOString()},true);
+ return {num:'—',type,id,label:type==='table'?tableName(id):'Доставка',items:o.items,subtotal:sub,discount:disc,total:Math.max(0,sub-disc),pay:'',time:new Date().toISOString()};
 }
 function printReceipt(r,isBill){
+ if(prn.on)return prnPut((isBill?'Счёт · ':'Чек № '+r.num+' · ')+orderName(r),receiptHtml(r,isBill));
+ document.getElementById('receipt').className='';
+ document.getElementById('receipt').innerHTML=receiptHtml(r,isBill);
+ window.print();
+}
+function receiptHtml(r,isBill){
  let d=new Date(r.time);
  let h=`<div class="c big">Центр плова</div>`+
   `<div class="c">${isBill?'ПРЕДВАРИТЕЛЬНЫЙ СЧЁТ':'ЧЕК № '+r.num}</div><hr>`+
@@ -2649,9 +2669,7 @@ function printReceipt(r,isBill){
  }
  h+=`<div class="r big"><span>ИТОГО</span><span>${money(r.total)}</span></div>`;
  if(r.pay)h+=`<div class="r"><span>Оплата</span><span>${esc(r.pay)}</span></div>`;
- h+=`<hr><div class="c">${esc(db.settings.footer||'')}</div>`;
- document.getElementById('receipt').innerHTML=h;
- window.print();
+ return h+`<hr><div class="c">${esc(db.settings.footer||'')}</div>`;
 }
 
 /* ---------- ДОСТАВКА ---------- */
@@ -2767,10 +2785,10 @@ function restoreOrder(i){
  if(o.void)return;
  if(o.type==='table'){
   if(db.open[o.id])return alert(orderName(o)+' сейчас занят другим заказом. Сначала закройте или перенесите его.');
-  db.open[o.id]={items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,started:new Date().toISOString()};
+  db.open[o.id]={items:JSON.parse(JSON.stringify(o.items)),cooked:JSON.stringify(prnMap(o.items)),discount:+o.discount||0,started:new Date().toISOString()};
  }else{
   let nid='D'+Date.now();
-  db.delivery[nid]={...(o.type==='quick'?{label:'Без стола'}:{}),items:JSON.parse(JSON.stringify(o.items)),discount:+o.discount||0,courier:+o.courier||0,started:new Date().toISOString()};
+  db.delivery[nid]={...(o.type==='quick'?{label:'Без стола'}:{}),items:JSON.parse(JSON.stringify(o.items)),cooked:JSON.stringify(prnMap(o.items)),discount:+o.discount||0,courier:+o.courier||0,started:new Date().toISOString()};
  }
  o.u=Date.now();o.void={at:new Date().toISOString(),reason:'возврат в работу'};
  // порции вернулись на остаток и тут же снова заняты открытым заказом — иначе вычлись бы дважды
@@ -3401,6 +3419,8 @@ function printDishes(){
  });
  h+=`<hr><div class="r big"><span>ПОРЦИЙ</span><span>${totQ}</span></div>`+
     `<div class="r big"><span>ИТОГО</span><span>${money(totS)}</span></div>`;
+ if(prn.on)return prnPut('Отчёт',h);
+ document.getElementById('receipt').className='';
  document.getElementById('receipt').innerHTML=h;
  window.print();
 }
@@ -3622,6 +3642,8 @@ function printShift(r){
      `<div class="r big"><span>${diff<0?'НЕДОСТАЧА':diff>0?'ИЗЛИШЕК':'СХОДИТСЯ'}</span><span>${diff?money(Math.abs(diff)):''}</span></div>`;
  }
  h+='<hr><div class="c">Кассир: ____________</div>';
+ if(prn.on)return prnPut('Отчёт',h);
+ document.getElementById('receipt').className='';
  document.getElementById('receipt').innerHTML=h;
  window.print();
 }
@@ -3732,6 +3754,180 @@ function addMenu(){
 }
 // остаток задаётся той же панелью, что и порции: без клавиатуры телефона
 // короткая всплывающая надпись внизу экрана на 2,5 с
+/* ---------- ПЕЧАТЬ НА КОМПЬЮТЕРЕ КАФЕ (Рашид 27.12.2026: «чтобы чек сам пробивался автоматом») ----------
+   Печатает только компьютер, где это включено; телефоны ничего не печатают, заказы доходят через общую базу.
+   Компьютер помнит, что уже напечатал (PRN_KEY — на устройстве, в общую базу не уходит), и печатает только разницу:
+   новый заказ, «добавили», «убрали», «отмена». Окна «Печать» нет, если касса открыта ярлыком «Касса с печатью»
+   (Edge с --kiosk-printing). Лист ждёт 20 секунд после последней правки стола — официант успевает набрать заказ. */
+const PRN_KEY='pilaf_print_v1',PRN_WAIT=20000,PRN_FRESH=600000,PRN_START=Date.now();
+let prn=prnLoad(),prnSig={},prnQueue=[],prnBusy=false,prnMine=false;
+function prnLoad(){
+ let p={};try{p=JSON.parse(localStorage.getItem(PRN_KEY)||'{}')||{}}catch(e){}
+ return Object.assign({on:false,kitchen:true,receipt:true,width:58,done:{},seen:{},log:[]},p);
+}
+function prnSave(){try{localStorage.setItem(PRN_KEY,JSON.stringify(prn))}catch(e){}}
+function prnMap(items){
+ let m={};
+ (items||[]).forEach(x=>{if(String(x.name).indexOf('🛵')===0)return;let k=x.name+'\u0001'+(x.note||'');m[k]=roundQty((m[k]||0)+(+x.qty||0))});
+ return m;
+}
+function prnDiff(was,now){
+ let plus=[],minus=[];
+ [...new Set([...Object.keys(now),...Object.keys(was)])].forEach(k=>{
+  let d=Math.round(((now[k]||0)-(was[k]||0))*100)/100,[n,note]=k.split('\u0001');
+  if(d>0)plus.push([n,note,d]);else if(d<0)minus.push([n,note,-d]);
+ });
+ return {plus,minus};
+}
+function prnPlace(type,id,o){return type==='table'?tableName(id):(o&&o.label||'Доставка')}
+function prnOrders(){
+ let L=[],add=(type,id,o)=>{if(o&&(o.items||[]).length)L.push({key:String(o.started||type+id),type,id:String(id),o,place:prnPlace(type,id,o)})};
+ Object.keys(db.open||{}).forEach(k=>add('table',k,db.open[k]));
+ Object.keys(db.delivery||{}).forEach(k=>add('delivery',k,db.delivery[k]));
+ return L;
+}
+function prnRecent(){let a=Date.now()-864e5;return db.orders.filter(r=>r&&new Date(r.time).getTime()>a)}
+function prnClosedBy(d,recs){
+ let s=new Date(d.start).getTime()||0;
+ return recs.find(r=>r.type===d.type&&String(r.id)===d.id&&new Date(r.time).getTime()>=s);
+}
+function prnTick(){
+ if(!prn.on||!prnMine||syncApplying)return;
+ let now=Date.now();
+ if(syncOn()&&!(sync.last>=PRN_START)&&now-PRN_START<20000)return;   // сначала свежие заказы с сервера
+ let cur=prnOrders(),live=new Set(cur.map(x=>x.key)),recs=prnRecent(),before=JSON.stringify([prn.done,prn.seen]);
+ // 1. новый заказ — завести запись; давно забытый стол считаем уже отданным
+ cur.forEach(x=>{
+  let d=prn.done[x.key];
+  if(!d){
+   d=prn.done[x.key]={it:{},start:x.key};
+   if(x.o.cooked)try{d.it=JSON.parse(x.o.cooked)}catch(e){}   // вернули закрытый чек в работу — это уже готовили
+   if(now-touchedAt(x.o)>3*3600000)d.it=prnMap(x.o.items);
+  }
+  d.type=x.type;d.id=x.id;d.place=x.place;delete d.gone;
+  String(x.o.merged||'').split('|').forEach(k=>{               // столы объединили: напечатанное переходит вместе с заказом
+   let g=k&&k!==x.key&&prn.done[k];if(!g||live.has(k))return;
+   Object.keys(g.it).forEach(n=>{d.it[n]=roundQty((d.it[n]||0)+g.it[n])});delete prn.done[k];
+  });
+  if(x.o.bill&&x.o.bill!==d.bill){d.bill=x.o.bill;if(now-x.o.bill<PRN_FRESH)prnPut('Счёт · '+x.place,receiptHtml(billOf(x.type,x.id,x.o),true))}
+ });
+ // 2. новые закрытые чеки
+ recs.forEach(r=>{
+  if(prn.seen[r.time])return;prn.seen[r.time]=1;
+  if(r.void||r.late||r.auto||now-new Date(r.time).getTime()>PRN_FRESH)return;
+  // закрыли раньше, чем компьютер увидел стол, — кухне всё равно нужен лист
+  if(r.type!=='quick'&&!Object.values(prn.done).some(d=>prnClosedBy(d,[r])))prnKitchen(prnPlace(r.type,r.id,r),{},prnMap(r.items),r.time);
+  if(prn.receipt)prnPut('Чек № '+r.num,receiptHtml(r,false));
+ });
+ // 3. заказ пропал со столов: оплачен или отменён
+ Object.keys(prn.done).forEach(k=>{
+  let d=prn.done[k];if(live.has(k))return;
+  let r=prnClosedBy(d,recs);
+  if(r){
+   delete prn.done[k];
+   if(!r.auto&&!r.void&&now-new Date(r.time).getTime()<PRN_FRESH)prnKitchen(d.place,d.it,prnMap(r.items),r.time,true);
+   return;
+  }
+  if(!d.gone){d.gone=now;return}
+  if(now-d.gone<10000)return;                                  // чек мог ещё не дойти
+  let same=cur.find(x=>x.type===d.type&&x.id===d.id);          // тот же стол открыли сразу с двух телефонов
+  delete prn.done[k];
+  if(same){let t=prn.done[same.key];Object.keys(d.it).forEach(n=>{t.it[n]=Math.max(t.it[n]||0,d.it[n])});return}
+  if(now-d.gone<PRN_FRESH)prnKitchen(d.place,d.it,{},now);
+ });
+ // 4. что нового у открытых столов
+ cur.forEach(x=>{
+  let m=prnMap(x.o.items),s=JSON.stringify(m),g=prnSig[x.key];
+  if(!g||g.s!==s){prnSig[x.key]={s,t:now};return}
+  if(now-g.t<PRN_WAIT)return;
+  let d=prn.done[x.key];if(canon(d.it)===canon(m))return;
+  prnKitchen(x.place,d.it,m,now);d.it=m;
+ });
+ Object.keys(prnSig).forEach(k=>{if(!live.has(k))delete prnSig[k]});
+ let keep=new Set(recs.map(r=>r.time));Object.keys(prn.seen).forEach(t=>{if(!keep.has(t))delete prn.seen[t]});
+ if(JSON.stringify([prn.done,prn.seen])!==before)prnSave();
+}
+function prnKitchen(place,was,now,time,onlyPlus){
+ if(!prn.kitchen)return;
+ let d=prnDiff(was,now);if(onlyPlus)d.minus=[];
+ if(!d.plus.length&&!d.minus.length)return;
+ let first=!Object.keys(was).length,all=!Object.keys(now).length;
+ let rows=(L,sign)=>L.map(x=>`<div class="k">${sign}${qtyText(x[2])} × ${esc(x[0])}</div>`+(x[1]?`<div class="kn">* ${esc(x[1])}</div>`:'')).join('');
+ let title=all?'ОТМЕНА ЗАКАЗА':first?'НОВЫЙ ЗАКАЗ':d.plus.length&&d.minus.length?'ИЗМЕНЕНИЕ':d.plus.length?'ДОБАВИЛИ':'УБРАЛИ';
+ prnPut(title.charAt(0)+title.slice(1).toLowerCase()+' · '+place,
+  `<div class="c big">${title}</div><div class="c kp">${esc(place)}</div>`+
+  `<div class="c">${new Date(time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</div><hr>`+
+  rows(d.plus,'')+(d.minus.length?(d.plus.length?'<hr><div class="c big">УБРАЛИ</div>':'')+rows(d.minus,'− '):'')+'<hr>');
+}
+// p:1 — ещё не ушло на принтер: перезагрузка между записью и печатью лист не теряет
+function prnPut(title,html){
+ let e={at:Date.now(),title,html,p:1};
+ prn.log.unshift(e);prn.log=prn.log.slice(0,30);prnSave();prnQueue.push(e);prnNext();
+}
+function prnNext(){
+ if(prnBusy||!prnQueue.length)return;
+ prnBusy=true;
+ let e=prnQueue.shift();e.p=0;prnSave();
+ try{prnPaper(e.html);window.print()}catch(x){}
+ setTimeout(()=>{prnBusy=false;prnNext()},1500);
+}
+// лист по длине текста: рулон не мотается впустую
+function prnPaper(html){
+ let w=+prn.width===80?80:58,box=document.getElementById('receipt'),m=document.createElement('div');
+ m.className='rcp w'+w;m.style.cssText='position:absolute;left:-9999px;top:0';m.innerHTML=html;document.body.appendChild(m);
+ let h=Math.max(w+2,Math.ceil(m.getBoundingClientRect().height*25.4/96)+8);m.remove();
+ let st=document.getElementById('prnPage');if(!st){st=document.createElement('style');st.id='prnPage';document.head.appendChild(st)}
+ st.textContent='@page{size:'+w+'mm '+h+'mm;margin:0}';
+ box.className='rcp w'+w;box.innerHTML=html;
+}
+function prnToggle(on){
+ prn.on=!!on;prnSig={};
+ if(on){                                                       // всё, что было до включения, не печатаем
+  prn.done={};prn.seen={};
+  prnOrders().forEach(x=>{prn.done[x.key]={it:prnMap(x.o.items),start:x.key,type:x.type,id:x.id,place:x.place,bill:x.o.bill}});
+  prnRecent().forEach(r=>{prn.seen[r.time]=1});
+ }
+ prnSave();prnShare();prnLock();if(syncOn())syncStart();show('settings');
+}
+// телефоны узнают, что чеки печатает компьютер: своё окно печати они тогда не открывают
+function prnShare(){
+ let v=prn.on?devId()+(prn.receipt?':r':':b'):'',old=String(db.settings.printPc||'');
+ if(v===old||(!prn.on&&old.split(':')[0]!==devId()))return;
+ db.settings.printPc=v;save();
+}
+function prnOpt(k,v){prn[k]=v;prnSave();if(k==='receipt')prnShare()}
+// касса открыта в двух окнах — печатает только одно
+function prnLock(){
+ if(!prn.on||prnMine||prnLock.wait)return;
+ if(!navigator.locks){prnMine=true;return}
+ prnLock.wait=true;
+ navigator.locks.request('kassa-print',()=>{prnMine=true;prnLock.wait=false;prn=prnLoad();return new Promise(()=>{})});
+}
+function prnTest(){
+ prnPut('Пробный листок','<div class="c big">ПРОБНЫЙ ЛИСТОК</div><div class="c">'+new Date().toLocaleString('ru-RU')+'</div><hr>'+
+  '<div class="k">2 × Плов</div><div class="kn">* без лука</div><div class="k">1 × Лепёшка</div><hr><div class="r"><span>Левый край</span><span>Правый край</span></div>');
+}
+function prnAgain(i){let e=prn.log[i];if(e)prnPut(e.title.replace(/^↻ /,'').replace(/^/,'↻ '),e.html)}
+function prnPanel(){
+ let ch=(k,t)=>`<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" style="width:auto;margin:0" ${prn[k]?'checked':''} onchange="prnOpt('${k}',this.checked)">${t}</label>`;
+ let h='<div class="panel" id="prnPanel"><h2>🖨 Принтер чеков</h2>'+
+  '<p class="small">Включайте только на компьютере, к которому подключён принтер. Заказы с телефонов и от гостей напечатаются сами: лист для кухни — через 20 секунд после набора, чек — сразу после оплаты.</p>'+
+  `<label style="display:flex;align-items:center;gap:10px"><input id="prnOn" type="checkbox" style="width:auto;margin:0" ${prn.on?'checked':''} onchange="prnToggle(this.checked)"><b>Этот компьютер печатает</b></label>`;
+ if(prn.on){
+  h+=ch('kitchen','Лист для кухни')+ch('receipt','Чек при оплате')+
+   `<label>Ширина ленты</label><select onchange="prnOpt('width',+this.value)"><option value="58" ${+prn.width!==80?'selected':''}>58 мм</option><option value="80" ${+prn.width===80?'selected':''}>80 мм</option></select>`+
+   '<div class="actions" style="margin-top:10px"><button class="primary" onclick="prnTest()">🖨 Пробный листок</button></div>'+
+   '<p class="small muted">Если появляется окно «Печать», откройте кассу ярлыком «Касса с печатью».</p>';
+  if(prn.log.length)h+='<details><summary><b>Последние листы</b></summary>'+prn.log.map((e,i)=>
+   `<div class="row"><span>${esc(e.title)} <span class="small">${new Date(e.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></span><button onclick="prnAgain(${i})">🖨 Ещё раз</button></div>`).join('')+'</details>';
+ }else if(db.settings.printPc)h+='<p class="small muted">Сейчас печатает другое устройство.</p>';
+ return h+'</div>';
+}
+function prnStart(){
+ prnLock();
+ if(prn.on)prn.log.slice().reverse().forEach(e=>{if(e.p&&Date.now()-e.at<PRN_FRESH)prnQueue.push(e)});
+ setInterval(()=>{prnTick();if(prn.on&&prnMine)prnNext()},2000);
+}
 function toast(t){
  let e=document.createElement('div');e.textContent=t;
  e.style.cssText='position:fixed;left:50%;top:64px;pointer-events:none;transform:translateX(-50%);background:#166534;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:9999;max-width:90vw;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)';
@@ -3937,6 +4133,7 @@ function renderSettings(){
   `<label style="display:flex;align-items:center;gap:10px"><input id="spr" type="checkbox" style="width:auto;margin:0" ${db.settings.printReceipt?'checked':''}>🖨 Печатать чек сразу после оплаты</label>`+
   '<p class="small muted">Пока принтера нет — держите выключенным, стол закроется без окна печати. Чек не пропадёт: «📜 История» → заказ → «🖨 Перепечатать».</p>'+
   '<button class="primary" onclick="saveSettings()">Сохранить</button></div>'+
+  prnPanel()+
   '<div class="panel"><h2>Заказы от гостей</h2>'+
   '<p class="small">Гость сканирует табличку на столе, выбирает блюда и отправляет заказ. Он появится в разделе «🪑 Столы», официант подтверждает. Гость видит остатки: закончившееся заказать нельзя. Пока ключ не введён, касса ничего не опрашивает и работает полностью офлайн, а гость показывает официанту QR-код.</p>'+
   `<label>Адрес сервера</label><input id="sapi" placeholder="https://..." value="${esc(srv())}">`+
@@ -4298,6 +4495,7 @@ applyFixed();
 show('tables');
 startPolling();
 autoShiftStart();
+prnStart();
 </script>
 <script>
 // офлайн-режим: приложение открывается без интернета
