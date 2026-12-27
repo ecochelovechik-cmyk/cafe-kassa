@@ -187,6 +187,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
  #receipt .big{font-size:16px;font-weight:bold}
  @page{margin:3mm}
 }
+.lowt{grid-column:1/-1;margin-top:8px;padding-top:8px;border-top:1px solid #d1d5db;color:#6b7280;font-size:14px;font-weight:700}
 </style>
 </head>
 <body>
@@ -219,7 +220,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-27.4';
+const APP_VERSION='2026-12-27.5';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -478,6 +479,7 @@ function setSection(id){
  }
 }
 function show(id){
+ sunk.key='';
  document.getElementById('bar').classList.add('hidden');
  setSection(id);
  ({tables:renderTables,delivery:renderDelivery,refill:renderRefill,cash:renderCash,history:renderHistory,reports:renderReports,menu:renderMenu,settings:renderSettings})[id]();
@@ -1588,13 +1590,27 @@ function otherBill(k){
 const CAT_ORDER=['Основные','Супы','Салаты','Выпечка','Напитки'];
 function catRank(c){let r=CAT_ORDER.indexOf(c||'Прочее');return r<0?CAT_ORDER.length:r}
 function menuInOrder(){return db.menu.map((m,i)=>({m,i})).sort((a,b)=>catRank(a.m.c)-catRank(b.m.c)||a.i-b.i)}
+/* Рашид 27.12.2026: всё, что есть, — выше; закончившееся из всех разделов — в самом низу.
+   Пока официант нажимает, плитки стоят на месте: иначе второе нажатие попало бы в соседнее блюдо.
+   Порядок обновляется при открытии заказа или через 8 секунд без касаний. */
+let sunk={key:'',names:{}};
+function menuForSale(key){
+ if(sunk.key!==key||Date.now()-lastTouch>=8000){
+  sunk={key:key,names:{}};
+  db.menu.forEach(m=>{if(freeQty(m.n)<=0)sunk.names[m.n]=1});
+ }
+ let L=menuInOrder().map(x=>({m:x.m,i:x.i,low:!!sunk.names[x.m.n]}));
+ return L.filter(x=>!x.low).concat(L.filter(x=>x.low));
+}
+function lowTitle(list,k){return list[k].low&&(!k||!list[k-1].low)?'<div class="lowt">Закончилось</div>':''}
 function getOrder(type,id){return type==='table'?db.open[id]:db.delivery[id]}
 function orderScreen(type,id){
  let o=getOrder(type,id);if(!o)return show(type==='table'?'tables':'delivery');
  setSection(type==='table'?'tables':'delivery');
  let title=type==='table'?tableName(id):(o.label||'Доставка '+id);
  let h=`<div class="panel"><h2>${esc(title)} <span class="small">${since(o.started)}</span></h2><div class="ord2"><div><div class="grid dgrid">`;
- menuInOrder().forEach(({m,i})=>{
+ menuForSale(type+id).forEach(({m,i},k,L)=>{
+  h+=lowTitle(L,k);
   let q=qtyOf(o,m.n), ph=dishPhoto(m);
   let free=freeQty(m.n), out=free<=0, note=stockNote(m.n);
   h+=`<div class="card item ${q?'has':''}${out?' out':''}" onclick="${out?`outOfStock('${esc(m.n).replace(/'/g,"&#39;")}')`:`addItem('${type}','${id}',${i})`}">`+
@@ -1974,7 +1990,7 @@ function refillAdd(name,q,fresh){
  if(st!==null&&roundQty(now-st)!==q)x.d=Math.round((now-st)*2)/2;   // насколько остаток изменился на самом деле — для «убрать»
  m.st=now;
  logDay(name,dayLog(name,today,'cook').length?'add':'cook',q,x);
- save();redrawView();
+ sunk.key='';save();redrawView();
  toast('«'+name+'» +'+qtyText(q)+' → можно продать '+qtyText(freeQty(name)));
 }
 // ошиблись — убрать пополнение: порции снимаются с остатка
@@ -2086,7 +2102,8 @@ function platScreen(){
  let h='<div class="panel"><h2>🛵 Продано на площадке</h2><p class="small muted">Заказы Meituan, Ele.me, JD, Douyin: нажмите блюдо и сколько порций. Деньги в кассу не идут — нужно, чтобы касса знала, сколько всего продано, и правильно советовала, сколько варить.</p>'+
   '<div class="actions" style="margin-bottom:10px"><button class="primary" onclick="rcptPick()">📷 Чек по фото — касса сама найдёт блюда</button></div>'+
   '<div class="grid dgrid">';
- menuInOrder().forEach(({m,i})=>{
+ menuForSale('plat').forEach(({m,i},k,L)=>{
+  h+=lowTitle(L,k);
   let t=dayLog(m.n,dayKey(),'plat').reduce((s,r)=>s+r.qty,0);
   h+=`<div class="card item ${t?'has':''}" onclick="platAdd(${i})">${t?`<span class="cnt">${qtyText(t)}</span>`:''}<b>${esc(m.n)}</b>`+
      (stockOf(m)===null?'':`<span class="left">${stockNote(m.n)}</span>`)+`</div>`;

@@ -365,20 +365,34 @@ function stockLine(d){
  return d.left <= 0 ? t('out') : t('left') + ' ' + qtyText(d.left);
 }
 
+// Закончившееся — отдельным разделом в самом низу (Рашид 27.12.2026). Пока гость нажимает,
+// блюда не переезжают: порядок обновляется через 8 секунд без касаний.
+var SUNK = null, TOUCH = 0;
+document.addEventListener('pointerdown', function(){ TOUCH = Date.now(); }, true);
+function resink(force){
+ if(SUNK && !force && Date.now() - TOUCH < 8000) return;
+ SUNK = {};
+ dishes.forEach(function(d){ if(isOut(d)) SUNK[d.n] = 1; });
+}
+
 function render(){
  var nav = '', body = '', cats = [];
- dishes.forEach(function(d){ if(cats.indexOf(d.c) < 0) cats.push(d.c); });
+ resink();
+ dishes.forEach(function(d){ if(!SUNK[d.n] && cats.indexOf(d.c) < 0) cats.push(d.c); });
  // тот же порядок, что в кассе: основные → супы → салаты → лепёшка → напитки, остальное в конце
  var ORD = ['Основные','Супы','Салаты','Выпечка','Напитки'];
  var rank = function(c){ var r = ORD.indexOf(c); return r < 0 ? ORD.length : r; };
  var first = cats.slice();
  cats.sort(function(a, b){ return rank(a) - rank(b) || first.indexOf(a) - first.indexOf(b); });
+ var LOW = '\u0000low';
+ if(dishes.some(function(d){ return SUNK[d.n]; })) cats.push(LOW);
  cats.forEach(function(cat, gi){
+  var low = cat === LOW, title = low ? t('out').charAt(0).toUpperCase() + t('out').slice(1) : catName(cat);
   var id = 'g' + gi;
-  nav += '<a href="#' + id + '">' + esc(catName(cat)) + '</a>';
-  body += '<h2 id="' + id + '">' + esc(catName(cat)) + '</h2><div class="grid">';
+  nav += '<a href="#' + id + '">' + esc(title) + '</a>';
+  body += '<h2 id="' + id + '">' + esc(title) + '</h2><div class="grid">';
   dishes.forEach(function(d){
-   if(d.c !== cat) return;
+   if(low ? !SUNK[d.n] : (SUNK[d.n] || d.c !== cat)) return;
    var img = PHOTO[d.n], out = isOut(d), have = cart[d.n] || 0;
    body += '<div class="dish' + (out ? ' out' : '') + (have ? ' has' : '') +
     '" onclick="openDish(&quot;' + key(d.n) + '&quot;)">' +
@@ -875,7 +889,7 @@ function fetchTimeout(url, ms, opts){
 // Живое меню из кассы. Не вышло — молча остаёмся на вшитой копии:
 // гость всё равно видит блюда и цены, просто не может отправить заказ сам.
 // Остатки старше 3 часов не показываем: касса давно не выходила на связь, им нельзя верить.
-var STALE_MS = 3 * 60 * 60 * 1000;
+var STALE_MS = 3 * 60 * 60 * 1000, LIVE_ONCE = false;
 function loadLive(){
  fetchTimeout(API + '/api/menu', 8000).then(function(r){ return r.json(); }).then(function(res){
   KASSA_ON = !!(res && res.kassa);
@@ -896,6 +910,7 @@ function loadLive(){
   dishes.forEach(function(d){
    if(cart[d.n] && d.left !== null && cart[d.n] > d.left){ if(d.left > 0) cart[d.n] = d.left; else delete cart[d.n]; }
   });
+  if(!LIVE_ONCE){ LIVE_ONCE = true; resink(true); }   // первый ответ кассы — сразу расставить
   render();
   if(openName) openDish(openName);
  }).catch(function(){ KASSA_ON = false; /* сервер недоступен — работаем как витрина, заказ QR-кодом */ });
