@@ -219,7 +219,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-27.3';
+const APP_VERSION='2026-12-27.4';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -3758,7 +3758,7 @@ function editMenu(i){
  });
 }
 
-/* ---------- КОПИИ: раз в неделю вся касса, раз в 3 месяца, полгода и год — все чеки периода одним файлом ----------
+/* ---------- КОПИИ: раз в неделю вся касса, раз в месяц, 3 месяца, полгода и год — все чеки периода одним файлом ----------
    Рашид 27.12.2026: файлы лежат в Telegram и на его ноутбуке; пропадёт сервер или телефон — чеки восстановим из них. */
 const COPY_DAYS=7,MONTHS=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const cafeMonth=(y,m)=>Date.UTC(y,m,1)-CAFE_TZ;   // полночь первого числа по Китаю
@@ -3767,12 +3767,12 @@ function copyPeriods(){
  let ts=(db.orders||[]).map(recTime).filter(t=>t>0);if(!ts.length)return [];
  let first=Math.min(...ts),now=Date.now(),out=[];
  let y0=new Date(first+CAFE_TZ).getUTCFullYear(),y1=new Date(now+CAFE_TZ).getUTCFullYear();
- for(let y=y0;y<=y1;y++)[[3,'3 месяца'],[6,'полгода'],[12,'год']].forEach(([len,word])=>{
+ for(let y=y0;y<=y1;y++)[[1,'месяц'],[3,'3 месяца'],[6,'полгода'],[12,'год']].forEach(([len,word])=>{
   for(let m=0;m<12;m+=len){
    let a=cafeMonth(y,m),b=cafeMonth(y,m+len);
    if(b<=first||a>now)continue;
    out.push({key:y+'-'+len+'-'+(m/len+1),len,a,b,done:now>=b+6*3600000,   // 6 часов — чтобы дошли чеки со всех телефонов
-    name:word+(len===12?' '+y:': '+MONTHS[m]+' – '+MONTHS[m+len-1]+' '+y)});
+    name:word+(len===12?' '+y:len===1?': '+MONTHS[m]+' '+y:': '+MONTHS[m]+' – '+MONTHS[m+len-1]+' '+y)});
   }
  });
  return out.sort((p,q)=>p.b-q.b||p.len-q.len);
@@ -3790,43 +3790,76 @@ function periodHtml(p){
  try{db=d;return reportHtml('Центр плова — '+p.name,'Выручка за период','<script type="application/json" id="kassa-period">'+JSON.stringify(c).replace(/<\//g,'<\\/')+'<\/script>')}
  finally{db=keep}
 }
-// телефон: меню «Поделиться» (Telegram, «Файлы»); компьютер: обычное скачивание
-async function giveFile(name,text,mime){
- let f=null;try{f=new File([text],name,{type:mime})}catch(e){}
- if(f&&/iPhone|iPad|Android/i.test(navigator.userAgent)&&navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){
-  try{await navigator.share({files:[f]});return true}
-  catch(e){if(e&&e.name==='AbortError'){toast('Файл не сохранён');return false}}   // меню закрыли, ничего не выбрав
+// телефон: меню «Поделиться» (Telegram, «Файлы»), можно сразу несколько файлов; компьютер: обычное скачивание
+async function giveFiles(list){
+ let fs=null;try{fs=list.map(x=>new File([x.text],x.name,{type:x.mime}))}catch(e){}
+ if(fs&&/iPhone|iPad|Android/i.test(navigator.userAgent)&&navigator.share&&navigator.canShare&&navigator.canShare({files:fs})){
+  try{await navigator.share({files:fs});return true}
+  catch(e){if(e&&e.name==='AbortError'){toast('Файл не отправлен');return false}}   // меню закрыли, ничего не выбрав
  }
- download(name,text,mime);return true;
+ for(let i=0;i<list.length;i++){if(i)await new Promise(r=>setTimeout(r,500));download(list[i].name,list[i].text,list[i].mime)}
+ return true;
 }
+function giveFile(name,text,mime){return giveFiles([{name,text,mime}])}
 function copyDone(){db.lastBackup=db.orders.length;db.lastBackupAt=new Date().toISOString();db.copyLater=0;save();if(curView)redrawView()}
+function periodFile(p){return {name:'Центр плова - '+p.name.replace(':','')+(p.done?'':' (по '+copyDate(Date.now())+')')+'.html',text:periodHtml(p),mime:'text/html'}}
+function fullFile(){
+ // копия данных внутри файла — чтобы отчёт можно было загрузить обратно в кассу
+ return {name:'Центр плова - полный отчёт '+stamp()+'.html',mime:'text/html',text:reportHtml('Центр плова — полный отчёт','Выручка за всё время','<script type="application/json" id="kassa-backup">'+copyText().replace(/<\//g,'<\\/')+'<\/script>')};
+}
 async function savePeriod(key){
  let p=copyPeriods().find(x=>x.key===key);if(!p)return;
  if(!p.done&&!confirm('Период ещё идёт: закончится '+copyDate(p.b-1)+'.\n\nСохранить чеки по сегодняшний день?'))return;
- let name='Центр плова - '+p.name.replace(':','')+(p.done?'':' (по '+copyDate(Date.now())+')')+'.html';
- if(!await giveFile(name,periodHtml(p),'text/html'))return;
+ if(!await giveFiles([periodFile(p)]))return;
  if(p.done){db.copied=Object.assign({},db.copied);db.copied[key]=new Date().toISOString()}
- db.copyLater=0;save();toast('✅ Сохранено: '+p.name);if(curView)redrawView();
+ db.copyLater=0;save();toast('✅ Готово: '+p.name);if(curView)redrawView();
 }
 function copyLater(){db.copyLater=Date.now()+20*3600000;save();if(curView)redrawView()}
 // напоминает главный телефон (iPhone); на другом устройстве можно включить в «Данных»
 function remindHere(){let v=db.settings.remindCopy;return v===undefined?/iPhone|iPad/.test(navigator.userAgent):!!v}
 function setRemind(on){db.settings.remindCopy=!!on;save()}
-function copyReminder(){
- if(!remindHere()||!db.orders.length||(db.copyLater||0)>Date.now())return '';
- let later='<button onclick="copyLater()">Позже</button></div></div>';
- let p=copyPeriods().find(x=>x.done&&!(db.copied||{})[x.key]);
- if(p)return `<div class="warn" id="copyRem">📦 Готов файл за <b>${esc(p.name)}</b>: все чеки в одном месте. Нажмите кнопку, выберите Telegram и чат.<div class="actions"><button class="primary" onclick="savePeriod('${p.key}')">✈️ Отправить файл</button>`+later;
- let t=new Date(db.lastBackupAt||0).getTime()||0;
- if(Date.now()-t<COPY_DAYS*864e5)return '';
- return `<div class="warn" id="copyRem">💾 ${t?'Прошла неделя с последней копии.':'Копия кассы ещё не сохранялась.'} Нажмите кнопку, выберите Telegram и чат.<div class="actions"><button class="primary" onclick="fullReport()">✈️ Отправить копию</button>`+later;
+// что пора отправить: закрытые периоды (из месяцев — только последний, прежние вошли в файлы побольше) и вся касса раз в неделю
+function copyDue(){
+ if(!remindHere()||!db.orders.length||(db.copyLater||0)>Date.now())return null;
+ let done=copyPeriods().filter(p=>p.done),last=Math.max(0,...done.filter(p=>p.len===1).map(p=>p.b));
+ let ps=done.filter(p=>!(db.copied||{})[p.key]&&(p.len>1||p.b===last));
+ let week=Date.now()-(new Date(db.lastBackupAt||0).getTime()||0)>=COPY_DAYS*864e5;
+ return ps.length||week?{ps,week,names:[...ps.map(p=>p.name),...(week?['вся касса (раз в неделю)']:[])]}:null;
 }
+async function sendCopies(){
+ let d=copyDue();if(!d)return;
+ if(!await giveFiles([...d.ps.map(periodFile),...(d.week?[fullFile()]:[])])){if(curView)redrawView();return}
+ let at=new Date().toISOString();
+ db.copied=Object.assign({},db.copied);d.ps.forEach(p=>{db.copied[p.key]=at});
+ if(d.week){db.lastBackup=db.orders.length;db.lastBackupAt=at}
+ db.copyLater=0;save();toast('✅ Копия отправлена');if(curView)redrawView();
+}
+function copyReminder(){
+ let d=copyDue();if(!d)return '';
+ return `<div class="warn" id="copyRem">📦 Пора отправить копию: <b>${esc(d.names.join('; '))}</b>.<div class="actions"><button class="primary" onclick="sendCopies()">✈️ Отправить</button><button onclick="copyLater()">Позже</button></div></div>`;
+}
+// окно выскакивает само на экране «Столы», когда кассу не трогают: посреди заказа не мешает
+let lastTouch=0;
+['pointerdown','keydown'].forEach(t=>document.addEventListener(t,()=>{lastTouch=Date.now()},true));
+function copyPop(){
+ if(document.hidden||!syncOn()||!curView||curView[0]!=='show'||curView[1]!=='tables'||Date.now()-lastTouch<8000)return;
+ if(document.querySelector('.cookbox,#askbox,#rcptbox')||(typeof padState!=='undefined'&&padState)||(typeof scanStream!=='undefined'&&scanStream))return;
+ let d=copyDue();if(!d)return;
+ let b=document.createElement('div');b.id='askbox';b.className='cookbox';
+ b.innerHTML=`<div class="ccard" id="copyPop"><h2>📦 Отправьте копию кассы</h2><p>${d.names.map(n=>'• '+esc(n[0].toUpperCase()+n.slice(1))).join('<br>')}</p><p class="small muted">Нажмите «Отправить», выберите Telegram и чат.</p><div style="display:grid;gap:8px"><button class="primary" id="cpSend">✈️ Отправить${d.names.length>1?' ('+d.names.length+(d.names.length<5?' файла)':' файлов)'):''}</button><button id="cpLater">Позже — напомнить завтра</button></div></div>`;
+ let end=()=>{document.removeEventListener('keydown',key,true);askClose()},later=()=>{end();copyLater()},key=e=>{if(!b.isConnected)return document.removeEventListener('keydown',key,true);if(e.key==='Escape'){e.preventDefault();e.stopPropagation();later()}};
+ b.querySelector('#cpSend').onclick=()=>{end();sendCopies()};
+ b.querySelector('#cpLater').onclick=later;
+ document.addEventListener('keydown',key,true);
+ document.body.appendChild(b);b.querySelector('#cpSend').focus();
+}
+setInterval(copyPop,4000);
 function copyPanel(){
  let ps=copyPeriods();
  let row=p=>{let at=(db.copied||{})[p.key];
-  return `<div class="cprow" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e5e7eb"><div style="flex:1"><b>${esc(p.name[0].toUpperCase()+p.name.slice(1))}</b><div class="small muted">${p.done?(at?'✅ сохранён '+copyDate(new Date(at).getTime()):'готов, ещё не сохранён'):'идёт до '+copyDate(p.b-1)}</div></div><button${p.done&&!at?' class="primary"':''} onclick="savePeriod('${p.key}')">${at?'Ещё раз':'Сохранить'}</button></div>`};
- return '<div class="panel"><h2>📦 Чеки за 3 месяца, полгода и год</h2><p class="small">В каждом файле все чеки, расходы и смены периода. Его можно открыть и посмотреть или загрузить обратно в кассу: недостающие чеки добавятся, нынешние останутся.</p>'+
-  (ps.length?ps.map(row).join(''):'<p class="small muted">Чеков пока нет.</p>')+
+  return `<div class="cprow" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e5e7eb"><div style="flex:1"><b>${esc(p.name[0].toUpperCase()+p.name.slice(1))}</b><div class="small muted">${p.done?(at?'✅ отправлен '+copyDate(new Date(at).getTime()):'готов, ещё не отправлен'):'идёт до '+copyDate(p.b-1)}</div></div><button${p.done&&!at?' class="primary"':''} onclick="savePeriod('${p.key}')">${at?'Ещё раз':'Отправить'}</button></div>`};
+ return '<div class="panel"><h2>📦 Чеки за месяц, 3 месяца, полгода и год</h2><p class="small">В каждом файле все чеки, расходы и смены периода. Его можно открыть и посмотреть или загрузить обратно в кассу: недостающие чеки добавятся, нынешние останутся.</p>'+
+  (ps.length?ps.filter(p=>p.len>1).map(row).join('')+'<details style="border-top:1px solid #e5e7eb;padding:10px 0"><summary><b>По месяцам</b></summary>'+ps.filter(p=>p.len===1).reverse().map(row).join('')+'</details>':'<p class="small muted">Чеков пока нет.</p>')+
   `<label style="display:flex;align-items:center;gap:10px"><input id="remCopy" type="checkbox" style="width:auto;margin:0" ${remindHere()?'checked':''} onchange="setRemind(this.checked)">🔔 Напоминать о копиях на этом устройстве</label></div>`;
 }
 // загрузка файла за период: только добавляем то, чего нет
@@ -4058,11 +4091,7 @@ function loadBackupText(text){
  show('tables');
 }
 // полный отчёт: и человекочитаемая таблица, и резервная копия в одном файле
-async function fullReport(){
- // копия данных внутри файла — чтобы отчёт можно было загрузить обратно в кассу
- let html=reportHtml('Центр плова — полный отчёт','Выручка за всё время','<script type="application/json" id="kassa-backup">'+copyText().replace(/<\//g,'<\\/')+'<\/script>');
- if(await giveFile('Центр плова - полный отчёт '+stamp()+'.html',html,'text/html'))copyDone();
-}
+async function fullReport(){if(await giveFiles([fullFile()]))copyDone()}
 function reportHtml(title,revLabel,data){
  let now=new Date();
  let live=liveOrders();
