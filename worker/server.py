@@ -426,7 +426,7 @@ def sync_post(body):
 
 
 def backup_loop(db_path):
-    """Копия базы раз в сутки рядом с ней (kassa-ГГГГММДД.db), хранится 14 последних."""
+    """Копия базы раз в сутки рядом с ней (kassa-ГГГГММДД.db), хранится 30 последних."""
     folder = os.path.dirname(os.path.abspath(db_path))
     while True:
         try:
@@ -437,7 +437,7 @@ def backup_loop(db_path):
                     DB.backup(dst)
                     dst.close()
                 olds = sorted(f for f in os.listdir(folder) if re.fullmatch(r'kassa-\d{8}\.db', f))
-                for f in olds[:-14]:
+                for f in olds[:-30]:
                     os.remove(os.path.join(folder, f))
         except Exception as e:   # noqa: BLE001 — копия не должна ронять сервер
             print(f'копия базы не сделана: {e}', flush=True)

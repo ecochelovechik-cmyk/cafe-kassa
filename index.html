@@ -219,7 +219,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-26.6';
+const APP_VERSION='2026-12-27.1';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -521,6 +521,22 @@ function hydrateBase(){
  let by={};(db.menu||[]).forEach(m=>{if(m&&m.img&&m.img.length>200)by[imgMark(m.img)]=m.img});
  all.forEach(b=>b.menu.forEach(m=>{if(m&&typeof m.img==='string'&&m.img.indexOf(IMG_MARK)===0&&by[m.img])m.img=by[m.img]}));
 }
+/* 27.12.2026: свои фото блюд занимали треть памяти iPhone. Готовые лёгкие копии тех же снимков (размер тот же, 320×320)
+   лежат в dishes/legche.json: ключ — метка прежнего фото. Копии одинаковы на всех устройствах, поэтому телефоны не спорят. */
+const HEAVY=new Set(["60947:t4sej", "45027:zv12lk", "26271:1vkdi5v", "57571:4ws36z", "83051:2gg4c5", "29235:68wod2", "36483:1bpdubs", "64527:gm4l29", "54607:1u06om0", "61827:1iyo4t0", "42163:ri24mr", "67123:egx7sd", "61923:cs2qlo", "52331:mf0khv", "41231:jmhh0q", "50471:1hneqrd", "65367:14jdn23"]);
+let lightBusy=false;
+async function lightPhotos(){
+ let heavy=()=>(db.menu||[]).filter(m=>m&&m.img&&m.img.length>200&&HEAVY.has(imgMark(m.img).slice(IMG_MARK.length)));
+ if(lightBusy||!heavy().length)return;
+ lightBusy=true;
+ try{
+  let r=await fetch('dishes/legche.json',{cache:'no-cache'});if(!r.ok)return;
+  let map=await r.json(),n=0;
+  heavy().forEach(m=>{let x=map[imgMark(m.img).slice(IMG_MARK.length)];if(typeof x==='string'&&x.indexOf('data:image/')===0&&x.length<m.img.length){m.img=x;n++}});
+  if(n)save();
+ }catch(e){}finally{lightBusy=false}   // нет интернета — попробуем в другой раз, прежние фото на месте
+}
+setTimeout(lightPhotos,8000);setInterval(lightPhotos,600000);
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)}
 // JSON с ключами по алфавиту: одинаковые данные дают одинаковую строку на обоих телефонах
 function canon(x){
@@ -3665,7 +3681,8 @@ function pickPhoto(i){
     let S=320,side=Math.min(im.width,im.height);
     let c=document.createElement('canvas');c.width=S;c.height=S;
     c.getContext('2d').drawImage(im,(im.width-side)/2,(im.height-side)/2,side,side,0,0,S,S);
-    let data=c.toDataURL('image/jpeg',0.72);
+    let q=0.72,data=c.toDataURL('image/jpeg',q);
+    while(data.length>42000&&q>0.46){q-=0.06;data=c.toDataURL('image/jpeg',q)}   // память iPhone небольшая: фото до ~30 КБ
     let before=db.menu[i].img||'';
     db.menu[i].img=data;
     try{localStorage.setItem(KEY,JSON.stringify(db))}
@@ -3750,12 +3767,13 @@ function backupWarning(){
  let savedToday=db.lastBackupAt&&new Date(db.lastBackupAt).toDateString()===today;
  if(todayCnt>=5&&!savedToday)return `<div class="warn">📥 Сегодня принято заказов: <b>${todayCnt}</b>, а копия за сегодня ещё не сохранялась. В конце смены зайдите в «⚙️ Данные» → «Сохранить копию в файл».</div>`;
  if(n<30)return'';
- return `<div class="warn">⚠️ С последнего бэкапа прошло ${n} заказов. Данные хранятся только в этом браузере — если очистить его память, всё пропадёт. <b>Зайдите в «⚙️ Данные» и сохраните копию.</b></div>`;
+ return `<div class="warn">⚠️ С последнего бэкапа прошло ${n} заказов. ${syncOn()?'Данные есть и на сервере, но свой файл — запас на случай, если сервер пропадёт.':'Данные хранятся только в этом браузере — если очистить его память, всё пропадёт.'} <b>Зайдите в «⚙️ Данные» и сохраните копию.</b></div>`;
 }
 function renderSettings(){
  hideBar();
  let h='<div class="panel"><h2>Бэкап данных</h2>'+
-  '<p class="small">Все заказы, меню и история хранятся <b>только в этом браузере на этом устройстве</b>. Очистка истории браузера, переустановка или сброс планшета сотрут их безвозвратно. Сохраняйте копию хотя бы раз в неделю.</p>'+
+  (syncOn()?'<p class="small">Заказы, меню с фото и история лежат <b>на этом устройстве, на остальных подключённых и на сервере</b>. Сервер каждую ночь делает свою копию. Без интернета касса работает сама, фото и чеки не пропадают. Файл с копией — запас на случай, если пропадёт и сервер.</p>'
+   :'<p class="small">Все заказы, меню и история хранятся <b>только в этом браузере на этом устройстве</b>. Очистка истории браузера, переустановка или сброс планшета сотрут их безвозвратно. Сохраняйте копию хотя бы раз в неделю.</p>')+
   `<div class="bar-wrap"><div class="bar-fill" style="width:${Math.max(2,dbPercent())}%;background:${dbPercent()>85?'#dc2626':dbPercent()>65?'#f59e0b':'#16a34a'}"></div></div>`+
   `<p class="small muted">Занято памяти: <b>${dbSize()}</b> из ~${QUOTA/1048576} МБ (${dbPercent()}%)${photoCount()?` · фото у ${photoCount()} блюд`:''}<br>Заказов в базе: <b>${db.orders.length}</b>${db.lastBackup?` · с последнего бэкапа: <b>${db.orders.length-db.lastBackup}</b>`:''}<br>Последняя копия: <b>${db.lastBackupAt?new Date(db.lastBackupAt).toLocaleString('ru-RU'):'ни разу не сохранялась'}</b></p>`+
   `<p class="small muted">Версия: <b>${APP_VERSION}</b>${location.protocol==='file:'?' · <span style="color:#92400e">открыт файл с устройства — обновления сюда не приходят</span>':''}</p>`+
@@ -3881,8 +3899,10 @@ function download(name,content,mime){
  a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(u),1000);
 }
+// копию могут переслать в WeChat — ключ кассы в файл не кладём
+function copyText(){let c=Object.assign({},db,{settings:Object.assign({},db.settings)});delete c.settings.apiKey;return JSON.stringify(c)}
 function exportData(){
- download('Центр плова - бэкап '+stamp()+'.json',JSON.stringify(db),'application/json');
+ download('Центр плова - бэкап '+stamp()+'.json',copyText(),'application/json');
  db.lastBackup=db.orders.length;db.lastBackupAt=new Date().toISOString();save();
  if(document.getElementById('settings').innerHTML)renderSettings();
 }
@@ -3930,6 +3950,7 @@ function loadBackupText(text){
  try{d=JSON.parse(t)}catch(e){return alert('Это не похоже на копию кассы: текст повреждён или скопирован не полностью.')}
  if(!d||!Array.isArray(d.orders)||!Array.isArray(d.menu))return alert('Файл прочитался, но это не копия кассы — нет заказов и меню.');
  if(!confirm('Заменить текущие данные на копию?\n\nВ копии: '+d.orders.length+' заказов, '+d.menu.length+' позиций меню.\nСейчас в базе: '+db.orders.length+' заказов.\n\nТекущие данные будут перезаписаны.'))return;
+ d.settings=Object.assign({},d.settings);if(!d.settings.apiKey&&db.settings.apiKey)d.settings.apiKey=db.settings.apiKey;   // ключа в файле нет — остаётся ключ этого устройства
  try{localStorage.setItem(KEY,JSON.stringify(d))}
  catch(e){return alert('Не хватило места в памяти браузера для этой копии.')}
  db=load();
@@ -4080,7 +4101,7 @@ function fullReport(){
    `<tr><td>${esc(f.n)}</td><td class="r">${(+f.s>0)?m(f.s):'не указана'}</td><td>${esc(f.pay||'')}</td></tr>`)));
 
  // копия данных внутри файла — чтобы отчёт можно было загрузить обратно в кассу
- let backup=JSON.stringify(db).replace(/<\//g,'<\\/');
+ let backup=copyText().replace(/<\//g,'<\\/');
 
  let html='<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8">'+
   '<meta name="viewport" content="width=device-width,initial-scale=1">'+
