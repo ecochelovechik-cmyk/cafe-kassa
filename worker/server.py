@@ -17,6 +17,7 @@
 """
 import argparse
 import base64
+import hashlib
 import re
 import hmac
 import secrets
@@ -534,6 +535,38 @@ def put_menu(body):
     return {'ok': True, 'count': len(items)}
 
 
+# Фото блюд для гостей — прямо из общей базы кассы (Рашид 27.12.2026: «такими же, как в кассе»).
+# Метка фото = начало sha1 содержимого; наружу отдаются только картинки блюд и только по метке.
+PHOTOS = {'ver': None, 'names': {}, 'files': {}}
+
+
+def dish_photos():
+    with DB_LOCK:
+        row = DB.execute('SELECT ver FROM sync_state WHERE id = 1').fetchone()
+        if not row or row[0] == PHOTOS['ver']:
+            return PHOTOS
+        ver, data = DB.execute('SELECT ver, data FROM sync_state WHERE id = 1').fetchone()
+    names, files = {}, {}
+    try:
+        menu = json.loads(data).get('menu') or []
+    except (ValueError, AttributeError):
+        menu = []
+    for m in menu:
+        img = m.get('img') if isinstance(m, dict) else None
+        hit = re.fullmatch(r'data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})', img) if isinstance(img, str) else None
+        if not hit:
+            continue
+        try:
+            raw = base64.b64decode(hit.group(2), validate=True)
+        except ValueError:
+            continue
+        pid = hashlib.sha1(raw).hexdigest()[:12]
+        names[clamp_str(m.get('n'), LIMITS['nameLen'])] = pid
+        files[pid] = ('image/' + hit.group(1), raw)
+    PHOTOS.update(names=names, files=files, ver=ver)
+    return PHOTOS
+
+
 def get_menu():
     with DB_LOCK:
         row = DB.execute('SELECT data, ts FROM menu WHERE id = 1').fetchone()
@@ -543,6 +576,10 @@ def get_menu():
         items = json.loads(row[0])
     except ValueError:
         items = []
+    ph = dish_photos()['names']
+    for m in items:
+        if m.get('n') in ph:
+            m['ph'] = ph[m['n']]
     return {'ok': True, 'updated': row[1], 'items': items, 'kassa': kassa_online(), 'pays': web_pays_available()}
 
 
@@ -1089,6 +1126,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def send_image(self, mime, raw):
+        self.send_response(200)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Content-Type', mime)
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cache-Control', 'public, max-age=31536000, immutable')   # метка меняется вместе с фото
+        self.send_header('Content-Length', str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def bad(self, msg, status=400):
         self.send({'ok': False, 'error': msg}, status)
 
@@ -1126,6 +1173,9 @@ class Handler(BaseHTTPRequestHandler):
             # --- гость, без ключа ---
             if path == '/api/menu' and method == 'GET':
                 return self.send(get_menu())
+            if path.startswith('/api/photo/') and method == 'GET':
+                hit = dish_photos()['files'].get(path[len('/api/photo/'):])
+                return self.send_image(*hit) if hit else self.bad('нет такого фото', 404)
             if path == '/api/order' and method == 'POST':
                 return self.send(post_order(self.read_json()))
             if path == '/api/web/order' and method == 'POST':

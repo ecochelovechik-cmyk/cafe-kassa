@@ -220,7 +220,7 @@ label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
 <script src="./lib/jsQR.js"></script>
 <div id="receipt"></div>
 <script>
-const APP_VERSION='2026-12-27.5';
+const APP_VERSION='2026-12-27.6';
 // фото, поставляемые вместе с приложением: обновляются у всех при выходе новой версии
 // и не занимают память устройства. Своё фото, снятое на телефон, всегда важнее.
 const STOCK_PHOTOS={
@@ -525,7 +525,7 @@ function hydrateBase(){
 }
 /* 27.12.2026: свои фото блюд занимали треть памяти iPhone. Готовые лёгкие копии тех же снимков (размер тот же, 320×320)
    лежат в dishes/legche.json: ключ — метка прежнего фото. Копии одинаковы на всех устройствах, поэтому телефоны не спорят. */
-const HEAVY=new Set(["60947:t4sej", "45027:zv12lk", "26271:1vkdi5v", "57571:4ws36z", "83051:2gg4c5", "29235:68wod2", "36483:1bpdubs", "64527:gm4l29", "54607:1u06om0", "61827:1iyo4t0", "42163:ri24mr", "67123:egx7sd", "61923:cs2qlo", "52331:mf0khv", "41231:jmhh0q", "50471:1hneqrd", "65367:14jdn23"]);
+const HEAVY=new Set(["60947:t4sej", "45027:zv12lk", "26271:1vkdi5v", "57571:4ws36z", "83051:2gg4c5", "29235:68wod2", "36483:1bpdubs", "64527:gm4l29", "54607:1u06om0", "61827:1iyo4t0", "42163:ri24mr", "67123:egx7sd", "61923:cs2qlo", "52331:mf0khv", "41231:jmhh0q", "50471:1hneqrd", "65367:14jdn23", "36199:1dkenwe", "26147:1r081g0", "14499:c6ebxn"]);   // последние три — те же снимки без чёрных полос от скриншота
 let lightBusy=false;
 async function lightPhotos(){
  let heavy=()=>(db.menu||[]).filter(m=>m&&m.img&&m.img.length>200&&HEAVY.has(imgMark(m.img).slice(IMG_MARK.length)));

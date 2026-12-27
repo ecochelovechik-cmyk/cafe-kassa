@@ -334,6 +334,16 @@ function applyLang(){
 var PHOTO = {};
 MENU.forEach(function(g){ g[1].forEach(function(d){ if(d[2]) PHOTO[d[0]] = d[2]; }); });
 PHOTO['Манты (1 шт)'] = 'manti';
+// 27.12.2026 (Рашид): фото те же, что в кассе. Свои фото блюд лежат рядом (g-*.jpg), PHID — их метки.
+// Сменили фото в кассе — сервер пришлёт другую метку, и гость увидит новое фото с сервера.
+var OWN = {"Чахохбили": "g-chahohbili", "Мастава": "g-mastava", "Чечевичный суп": "g-lentil", "Свежий салат": "g-salat", "Кола 0.33": "g-cola", "Пепси": "g-pepsi", "Фанта": "g-fanta", "Спрайт": "g-sprite", "Кефир": "g-kefir", "Дайао": "g-dayao", "Вода без газа": "g-water", "Мохито": "g-mojito", "Фатиршурбо": "g-fatirshurbo", "Котлет по Киевский": "g-kiev", "Сок нфс": "g-nfc", "Сок добрый": "g-dobry", "Шашлык": "g-shashlik"};
+for(var own in OWN) PHOTO[own] = OWN[own];
+var PHID = {"g-chahohbili": ["aca266e55d06", "4ce4d4a03c01"], "g-mastava": ["3a0d0000540f", "6d3c82bce02c"], "g-lentil": ["9cb1d438331b", "9fcc0fdb9202"], "g-salat": ["04df9e94d6b6"], "g-cola": ["89f61be320e0"], "g-pepsi": ["674d0cfcb718"], "g-fanta": ["e62ba85d0b36"], "g-sprite": ["3d8e43735ced"], "g-kefir": ["156e11d232ea"], "g-dayao": ["453f45c1b2c4"], "g-water": ["9e97f0ee857f"], "g-mojito": ["91f3da0687e8"], "g-fatirshurbo": ["2adeed2308e2"], "g-kiev": ["51922666bb4c"], "g-nfc": ["5c9f27ff1b24"], "g-dobry": ["d757e9213586"], "g-shashlik": ["8a12f33ce35d"]}, LIVEPH = {};
+function photoUrl(n){
+ var f = PHOTO[n], id = LIVEPH[n];
+ if(id && !(f && PHID[f] && PHID[f].indexOf(id) >= 0)) return API + '/api/photo/' + id;
+ return f ? '../dishes/' + f + '.jpg' : '';
+}
 
 // Названия внутри всегда русские — это ключ и в кассе, и в переводах.
 // На экран идёт dishName().
@@ -393,10 +403,10 @@ function render(){
   body += '<h2 id="' + id + '">' + esc(title) + '</h2><div class="grid">';
   dishes.forEach(function(d){
    if(low ? !SUNK[d.n] : (SUNK[d.n] || d.c !== cat)) return;
-   var img = PHOTO[d.n], out = isOut(d), have = cart[d.n] || 0;
+   var img = photoUrl(d.n), out = isOut(d), have = cart[d.n] || 0;
    body += '<div class="dish' + (out ? ' out' : '') + (have ? ' has' : '') +
     '" onclick="openDish(&quot;' + key(d.n) + '&quot;)">' +
-    (img ? '<img src="../dishes/' + img + '.jpg" alt="" loading="lazy" onerror="this.remove()">'
+    (img ? '<img src="' + img + '" alt="" loading="lazy" onerror="this.remove()">'
          : '<div class="noimg">🥤</div>') +
     '<div class="b"><div class="n">' + esc(dishName(d.n)) + '</div>' +
     '<div class="p">' + d.p + ' ¥</div>' +
@@ -438,11 +448,11 @@ function openDish(name){
  var d = byName(name);
  if(!d) return;
  openName = name;
- var img = PHOTO[name], out = isOut(d), have = cart[name] || 0;
+ var img = photoUrl(name), out = isOut(d), have = cart[name] || 0;
  var comp = compOf(name), k = key(name);
 
  var h = '<div class="dcard" onclick="event.stopPropagation()">' +
-  (img ? '<img class="ph" src="../dishes/' + img + '.jpg" alt="" onerror="this.remove()">'
+  (img ? '<img class="ph" src="' + img + '" alt="" onerror="this.remove()">'
        : '<div class="noph">🍽️</div>') +
   '<div class="body">' +
   '<h3>' + esc(dishName(name)) + '</h3>' +
@@ -902,6 +912,8 @@ function loadLive(){
    DESC[RENAMED[m.n] || m.n] = String(m.desc).split(/[,;]/).map(function(x){ return x.trim(); })
     .filter(function(x){ return x; });
   });
+  LIVEPH = {};
+  res.items.forEach(function(m){ if(/^[0-9a-f]{12}$/.test(m.ph || '')) LIVEPH[RENAMED[m.n] || m.n] = m.ph; });
   dishes = res.items.map(function(m){
    return {c: m.c || 'Прочее', n: RENAMED[m.n] || m.n, p: m.p,
            left: (stale || m.left === null || m.left === undefined) ? null : m.left};
